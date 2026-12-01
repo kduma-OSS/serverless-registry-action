@@ -9,6 +9,13 @@ default is named in each release ("Default sreg release").
 
 ## [Unreleased]
 
+### Added
+
+- `channel` input: the release channel of the published version (`sreg ... publish --channel`),
+  for every ecosystem. Empty by default, which leaves the channel to the registry (derived
+  from the prerelease part of the version). Needs an `sreg` release that supports `--channel`;
+  the default `sreg-version` follows once one is published.
+
 ## [1.0.9] - 2026-10-29
 
 ### Changed

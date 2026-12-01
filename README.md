@@ -54,6 +54,7 @@ installed by the action: set them up in earlier steps, as for a local build. To 
 | `oidc-project` | empty | With OIDC: the project of the token (`--oidc-project`). By default the registry finds it from the repository. |
 | `version` | empty | Version to publish (`--version`); a leading `v` is dropped, so `${{ github.ref_name }}` works. Required for `generic`. |
 | `tag-prefix` | empty | Take the version from the tag on `HEAD` with this prefix (`--tag-prefix`), for monorepos. |
+| `channel` | empty | Release channel of the version, e.g. `beta` or `rc` (`--channel`). By default the registry derives it from the prerelease part of the version (`stable` without one); read grants open `stable` unless they list more. Needs an `sreg` release with release channels. |
 | `path` | empty | composer, swift: package directory (`--path`). |
 | `workspace` | empty | npm: workspace to publish (`--workspace`). |
 | `package` | empty | cargo: crate to publish (`--package`); generic: the package name. |

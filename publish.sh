@@ -94,6 +94,8 @@ else
   [ -z "${INPUT_SCOPE:-}" ] || cmd+=(--scope "$INPUT_SCOPE")
 fi
 
+[ -z "${INPUT_CHANNEL:-}" ] || cmd+=(--channel "$INPUT_CHANNEL")
+
 auth_flags cmd --oidc-project
 
 if is_true "${INPUT_DRY_RUN:-false}"; then cmd+=(--dry-run); fi

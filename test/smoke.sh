@@ -194,6 +194,34 @@ else
   fail "publish.sh failed without naming the input"
 fi
 
+# The release channel is passed to sreg for every ecosystem, and only when set.
+if publish INPUT_ECOSYSTEM=npm REGISTRY_URL=https://packages.example.com \
+  REGISTRY_TOKEN=ci-acme-sdk:secret INPUT_VERSION=v2.0.0-beta.1 INPUT_CHANNEL=beta \
+  INPUT_SKIP_EXISTING=false; then
+  expected="npm publish --json --version 2.0.0-beta.1 --channel beta"
+  actual="$(paste -sd' ' "$work/sreg.log")"
+  if [ "$actual" = "$expected" ]; then
+    pass "publish.sh passes --channel"
+  else
+    fail "publish.sh passed: $actual (expected: $expected)"
+  fi
+else
+  cat "$work/publish.log" >&2
+  fail "publish.sh failed with a channel"
+fi
+
+if publish INPUT_ECOSYSTEM=npm REGISTRY_URL=https://packages.example.com \
+  REGISTRY_TOKEN=ci-acme-sdk:secret INPUT_VERSION=v2.0.0 INPUT_SKIP_EXISTING=false; then
+  if grep -q -- "--channel" "$work/sreg.log"; then
+    fail "publish.sh passed --channel without the input"
+  else
+    pass "publish.sh leaves the channel to the registry by default"
+  fi
+else
+  cat "$work/publish.log" >&2
+  fail "publish.sh failed without a channel"
+fi
+
 # Archive mode: --archive (and --source-registry-index) are passed to sreg, the project
 # selectors are refused before sreg runs.
 if publish INPUT_ECOSYSTEM=cargo REGISTRY_URL=https://packages.example.com \

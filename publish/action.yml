@@ -36,6 +36,10 @@ inputs:
     description: "Take the version from the tag on HEAD with this prefix, e.g. `sdk/v` (`--tag-prefix`)."
     required: false
     default: ""
+  channel:
+    description: "Release channel of the version, e.g. `beta` or `rc` (`--channel`). By default the registry derives it from the prerelease part of the version (`stable` without one). Needs an sreg release with release channels."
+    required: false
+    default: ""
   path:
     description: "composer, swift: directory of the package (`--path`)."
     required: false
@@ -144,6 +148,7 @@ runs:
         INPUT_OIDC_PROJECT: ${{ inputs.oidc-project }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_TAG_PREFIX: ${{ inputs.tag-prefix }}
+        INPUT_CHANNEL: ${{ inputs.channel }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_WORKSPACE: ${{ inputs.workspace }}
         INPUT_PACKAGE: ${{ inputs.package }}
