@@ -26,7 +26,8 @@ archive and its `.sha256` file from the
 checksum, unpacks it into `$RUNNER_TEMP/sreg` and adds it to `PATH`. When an earlier step
 of the job installed the same release, it is reused without a download. All of them work
 on Linux, macOS and Windows runners (every step runs in `bash`) and take the
-`sreg-version` input (see [Pinning `sreg`](#pinning-sreg)).
+`sreg-version` input (see [Pinning `sreg`](#pinning-sreg)). On Windows, the installer uses
+`unzip` if available and otherwise extracts the ZIP with Python 3 (`python3` or `python`).
 
 > **Moved.** This repository was `kduma-OSS/serverless-registry-publish-action`, and the
 > publish action was its root. `kduma-OSS/serverless-registry-publish-action@v1` and
