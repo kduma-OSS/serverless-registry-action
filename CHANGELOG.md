@@ -9,6 +9,10 @@ default is named in each release ("Default sreg release").
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows runners without `unzip` now use Python 3 to extract the verified `sreg` archive.
+
 ## [1.0.11] - 2026-12-16
 
 ### Changed
