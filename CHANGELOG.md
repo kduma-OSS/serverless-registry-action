@@ -9,6 +9,12 @@ default is named in each release ("Default sreg release").
 
 ## [Unreleased]
 
+## [1.0.13] - 2026-12-17
+
+### Changed
+
+- Default sreg release: v0.6.1.
+
 ## [1.0.12] - 2026-12-16
 
 ### Fixed
@@ -164,7 +170,8 @@ default is named in each release ("Default sreg release").
   workflow (`.github/workflows/sync-cli-release.yml`) does the same with no token when the
   dispatch is not configured or fails.
 
-[Unreleased]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.12...HEAD
+[Unreleased]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.13...HEAD
+[1.0.13]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.12...v1.0.13
 [1.0.12]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.11...v1.0.12
 [1.0.11]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.10...v1.0.11
 [1.0.10]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.9...v1.0.10
