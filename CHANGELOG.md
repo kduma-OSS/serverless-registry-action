@@ -9,6 +9,13 @@ default is named in each release ("Default sreg release").
 
 ## [Unreleased]
 
+### Added
+
+- `publish`: the ecosystem `oci` (Docker and OCI images, Helm charts) with the inputs
+  `source` (an OCI image layout), `from-registry` or `chart`, and `repository`, `tags`,
+  `image`, `platform` and `no-referrers` (`sreg oci publish`). It needs `sreg` v0.7.0 or
+  newer and fails before publishing with an older one; set `sreg-version` accordingly.
+
 ## [1.0.9] - 2026-10-29
 
 ### Changed

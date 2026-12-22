@@ -9,7 +9,7 @@ branding:
 
 inputs:
   ecosystem:
-    description: "Ecosystem to publish: composer, npm, cargo, nuget, generic, swift or maven."
+    description: "Ecosystem to publish: composer, npm, cargo, nuget, generic, swift, maven or oci."
     required: true
   registry:
     description: >-
@@ -87,6 +87,43 @@ inputs:
     description: "generic: labels for every file, `key=value`, one per line or comma-separated."
     required: false
     default: ""
+  source:
+    description: >-
+      oci: image to publish, an OCI image layout (a directory or a tar), e.g. from
+      `docker buildx build --output type=oci,dest=image.tar`. Exactly one of `source`,
+      `from-registry` and `chart` is required. The ecosystem `oci` needs sreg v0.7.0 or newer.
+    required: false
+    default: ""
+  from-registry:
+    description: "oci: copy this image from another registry instead, e.g. `ghcr.io/acme/api:1.4.2` (`--from-registry`, sreg v0.7.0 or newer)."
+    required: false
+    default: ""
+  chart:
+    description: "oci: publish this Helm chart instead, a `.tgz` or a chart directory (`--chart`, sreg v0.7.0 or newer)."
+    required: false
+    default: ""
+  repository:
+    description: >-
+      oci: repository to publish to, `<repo>[:<tag>]` without the registry's host, e.g.
+      `acme/api`. A tag like `1.4.2` is the version, another name (`stable`) a manual tag.
+    required: false
+    default: ""
+  tags:
+    description: "oci: manual tags to point at the image, e.g. `stable`, one per line or comma-separated (`--tag`)."
+    required: false
+    default: ""
+  image:
+    description: "oci, with `source`: image to publish when the layout holds several, its reference name or digest (`--image`)."
+    required: false
+    default: ""
+  platform:
+    description: "oci, not with `chart`: platform to publish, e.g. `linux/amd64` (`--platform`, sreg v0.7.0 or newer)."
+    required: false
+    default: ""
+  no-referrers:
+    description: "oci, not with `chart`: leave out the signatures, SBOMs and other artifacts attached to the image (`--no-referrers`, sreg v0.7.0 or newer)."
+    required: false
+    default: "false"
   extra-flags:
     description: "Additional flags for `sreg <ecosystem> publish`, placed before `--` (shell-like quoting)."
     required: false
@@ -162,6 +199,14 @@ runs:
         INPUT_SCOPE: ${{ inputs.scope }}
         INPUT_GENERIC_FILES: ${{ inputs.generic-files }}
         INPUT_GENERIC_LABELS: ${{ inputs.generic-labels }}
+        INPUT_SOURCE: ${{ inputs.source }}
+        INPUT_FROM_REGISTRY: ${{ inputs.from-registry }}
+        INPUT_CHART: ${{ inputs.chart }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_TAGS: ${{ inputs.tags }}
+        INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_PLATFORM: ${{ inputs.platform }}
+        INPUT_NO_REFERRERS: ${{ inputs.no-referrers }}
         INPUT_EXTRA_FLAGS: ${{ inputs.extra-flags }}
         INPUT_ARGS: ${{ inputs.args }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Stand-in for the sreg binary in the tests. `--version` prints a version. Every other
-# call records its arguments (one per line) in $FAKE_SREG_LOG, appends them as one line to
+# Stand-in for the sreg binary in the tests. `--version` prints a version (9.9.9, or
+# $FAKE_SREG_VERSION). Every other call records its arguments (one per line) in
+# $FAKE_SREG_LOG, and terminated by NUL in $FAKE_SREG_LOG.nul, appends them as one line to
 # $FAKE_SREG_LOG.all and writes the registry variables to $FAKE_SREG_LOG.env. Then:
 #
 # - `<ecosystem> publish` prints the JSON that `sreg <ecosystem> publish --json` prints;
@@ -11,12 +12,13 @@
 set -euo pipefail
 
 if [ "${1:-}" = --version ]; then
-  echo "sreg 9.9.9 (fake)"
+  echo "sreg ${FAKE_SREG_VERSION-9.9.9} (fake)"
   exit 0
 fi
 
 if [ -n "${FAKE_SREG_LOG:-}" ]; then
   printf '%s\n' "$@" > "$FAKE_SREG_LOG"
+  printf '%s\0' "$@" > "$FAKE_SREG_LOG.nul"
   printf '%s\n' "$*" >> "$FAKE_SREG_LOG.all"
   {
     echo "REGISTRY_URL=${REGISTRY_URL-<unset>}"

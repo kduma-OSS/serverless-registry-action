@@ -117,6 +117,30 @@ jobs:
           test -z "$URL"
           test "$SKIPPED" = false
 
+      - name: Publish an image
+        uses: ./publish
+        env:
+          SREG_RELEASES_URL: http://127.0.0.1:9
+          FAKE_SREG_LOG: ${{ runner.temp }}/sreg-oci.log
+        with:
+          ecosystem: oci
+          registry: https://packages.example.com
+          token: ci-acme-api:not-a-secret
+          source: image.tar
+          repository: acme/api
+          version: v1.4.2
+          tags: |
+            stable
+            prod
+          image: api
+          platform: linux/amd64
+          no-referrers: true
+          sreg-version: v9.9.9
+      - name: Check the arguments of the image
+        run: |
+          cat "$RUNNER_TEMP/sreg-oci.log"
+          test "$(paste -sd' ' "$RUNNER_TEMP/sreg-oci.log")" = "oci publish --json image.tar acme/api --version 1.4.2 --tag stable --tag prod --image api --platform linux/amd64 --no-referrers --skip-existing"
+
       - id: alias
         name: Run the deprecated root action
         uses: ./

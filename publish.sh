@@ -20,9 +20,9 @@ only_for() {
 
 ecosystem="$(printf '%s' "${INPUT_ECOSYSTEM:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 case "$ecosystem" in
-  composer | npm | cargo | nuget | generic | swift | maven) ;;
+  composer | npm | cargo | nuget | generic | swift | maven | oci) ;;
   "") fail "the input 'ecosystem' is required" ;;
-  *) fail "unknown ecosystem '$ecosystem' (composer, npm, cargo, nuget, generic, swift or maven)" ;;
+  *) fail "unknown ecosystem '$ecosystem' (composer, npm, cargo, nuget, generic, swift, maven or oci)" ;;
 esac
 [ -n "${REGISTRY_URL:-}" ] || fail "the input 'registry' is required"
 
@@ -37,6 +37,16 @@ only_for coords "${INPUT_COORDS:-}" maven
 only_for scope "${INPUT_SCOPE:-}" swift
 only_for generic-files "${INPUT_GENERIC_FILES:-}" generic
 only_for generic-labels "${INPUT_GENERIC_LABELS:-}" generic
+only_for source "${INPUT_SOURCE:-}" oci
+only_for from-registry "${INPUT_FROM_REGISTRY:-}" oci
+only_for chart "${INPUT_CHART:-}" oci
+only_for repository "${INPUT_REPOSITORY:-}" oci
+only_for tags "${INPUT_TAGS:-}" oci
+only_for image "${INPUT_IMAGE:-}" oci
+only_for platform "${INPUT_PLATFORM:-}" oci
+no_referrers=""
+if is_true "${INPUT_NO_REFERRERS:-false}"; then no_referrers=true; fi
+only_for no-referrers "$no_referrers" oci
 
 if [ -n "${INPUT_SOURCE_REGISTRY_INDEX:-}" ] && [ -z "${INPUT_ARCHIVE:-}" ]; then
   fail "the input 'source-registry-index' needs 'archive'"
@@ -48,6 +58,68 @@ if [ -n "${INPUT_ARCHIVE:-}" ]; then
     [ -z "${!value:-}" ] || fail "the input '$(printf '%s' "$input" | tr 'A-Z_' 'a-z-')' cannot be combined with 'archive'"
   done
 fi
+
+# A path that sreg cannot mistake for a flag.
+path_argument() {
+  case "$1" in
+    -*) printf './%s' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# Appends the arguments of `sreg oci publish` to cmd: the image comes from exactly one of
+# `source`, `from-registry` and `chart`, and goes to `repository`.
+oci_arguments() {
+  local repository version tag sources=0 named=false
+  for value in "${INPUT_SOURCE:-}" "${INPUT_FROM_REGISTRY:-}" "${INPUT_CHART:-}"; do
+    [ -z "$value" ] || sources=$((sources + 1))
+  done
+  [ "$sources" -gt 0 ] || fail "oci: one of the inputs 'source', 'from-registry' and 'chart' is required"
+  [ "$sources" -eq 1 ] || fail "oci: the inputs 'source', 'from-registry' and 'chart' cannot be combined"
+  repository="$(trim "${INPUT_REPOSITORY:-}")"
+  case "$repository" in
+    "") fail "oci: the input 'repository' is required" ;;
+    -*) fail "oci: the input 'repository' must not start with '-'" ;;
+    *:*) named=true ;;
+  esac
+  [ -z "${INPUT_TAG_PREFIX:-}" ] || fail "oci: 'tag-prefix' is not supported, pass 'version'"
+  [ -z "${INPUT_ARGS:-}" ] || fail "oci: 'args' is not supported, there is no packaging tool; use 'extra-flags' for flags of sreg"
+  if [ -n "${INPUT_IMAGE:-}" ] && [ -z "${INPUT_SOURCE:-}" ]; then
+    fail "oci: the input 'image' needs 'source'"
+  fi
+  if [ -n "${INPUT_CHART:-}" ]; then
+    [ -z "${INPUT_PLATFORM:-}" ] || fail "oci: the input 'platform' cannot be combined with 'chart'"
+    [ -z "$no_referrers" ] || fail "oci: the input 'no-referrers' cannot be combined with 'chart'"
+  fi
+
+  if [ -n "${INPUT_SOURCE:-}" ]; then
+    cmd+=("$(path_argument "$INPUT_SOURCE")" "$repository")
+  elif [ -n "${INPUT_FROM_REGISTRY:-}" ]; then
+    cmd+=(--from-registry "$INPUT_FROM_REGISTRY" "$repository")
+  else
+    cmd+=(--chart "$(path_argument "$INPUT_CHART")" "$repository")
+  fi
+  version="${INPUT_VERSION:-}"
+  if [ -n "$version" ]; then
+    # Any name can be a version here (`vendor-1`), so drop the `v` only of v<semver>.
+    if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-_+].*)?$ ]]; then version="${version#v}"; fi
+    cmd+=(--version "$version")
+    named=true
+  fi
+  while IFS= read -r tag || [ -n "$tag" ]; do
+    tag="$(trim "$tag")"
+    [ -z "$tag" ] && continue
+    cmd+=(--tag "$tag")
+    named=true
+  done < <(printf '%s\n' "${INPUT_TAGS:-}" | tr ',' '\n')
+  # A chart and an image reference carry a version of their own; a layout does not.
+  if [ "$named" = false ] && [ -n "${INPUT_SOURCE:-}" ] && [ -z "${INPUT_EXTRA_FLAGS:-}" ]; then
+    fail "oci: nothing names the image: pass 'version', 'tags' or a tag in 'repository'"
+  fi
+  [ -z "${INPUT_IMAGE:-}" ] || cmd+=(--image "$INPUT_IMAGE")
+  [ -z "${INPUT_PLATFORM:-}" ] || cmd+=(--platform "$INPUT_PLATFORM")
+  [ -z "$no_referrers" ] || cmd+=(--no-referrers)
+}
 
 cmd=(sreg "$ecosystem" publish --json)
 
@@ -80,6 +152,9 @@ if [ "$ecosystem" = generic ]; then
       *) fail "generic: the label '$label' is not key=value" ;;
     esac
   done < <(printf '%s\n' "${INPUT_GENERIC_LABELS:-}" | tr ',' '\n')
+elif [ "$ecosystem" = oci ]; then
+  oci_arguments
+  require_sreg 0.7.0 "the ecosystem 'oci'"
 else
   [ -z "${INPUT_VERSION:-}" ] || cmd+=(--version "${INPUT_VERSION#v}")
   [ -z "${INPUT_TAG_PREFIX:-}" ] || cmd+=(--tag-prefix "$INPUT_TAG_PREFIX")

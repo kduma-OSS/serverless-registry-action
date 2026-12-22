@@ -83,6 +83,28 @@ set_output() {
   esac
 }
 
+# Fails unless the installed sreg is at least version $1 (`X.Y.Z`), which $2 needs. A
+# prerelease of that version is accepted.
+require_sreg() {
+  local minimum="$1" feature="$2" installed
+  local pattern='^([0-9]+)\.([0-9]+)\.([0-9]+)([-+].*)?$'
+  # `sreg --version` prints `sreg <version>`.
+  installed="$(sreg --version | awk 'NR == 1 { print $2 }' | tr -d '\r')"
+  [[ "$installed" =~ $pattern ]] ||
+    fail "$feature needs sreg v$minimum or newer, but the version of the installed sreg is unknown"
+  local major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+  local min_major min_minor min_patch
+  IFS=. read -r min_major min_minor min_patch <<< "$minimum"
+  if ((major != min_major)); then
+    ((major > min_major)) && return 0
+  elif ((minor != min_minor)); then
+    ((minor > min_minor)) && return 0
+  elif ((patch >= min_patch)); then
+    return 0
+  fi
+  fail "$feature needs sreg v$minimum or newer, but v$installed is installed: set the input 'sreg-version' to v$minimum or newer"
+}
+
 # Prints the command about to run, quoted.
 print_command() {
   printf 'Running:'

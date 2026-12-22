@@ -48,11 +48,11 @@ installed by the action: set them up in earlier steps, as for a local build. To 
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `generic`, `swift` or `maven`. |
+| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `generic`, `swift`, `maven` or `oci` (Docker and OCI images, Helm charts). |
 | `registry` | – (required) | Base URL of the registry (`REGISTRY_URL`), exactly the registry's `PUBLIC_URL`; may carry the token as `https://<login>:<password>@host`. |
 | `token` | empty | Publish token (`REGISTRY_TOKEN`). Empty, and no credentials in `registry`: OIDC (`--oidc`, needs `id-token: write`). |
 | `oidc-project` | empty | With OIDC: the project of the token (`--oidc-project`). By default the registry finds it from the repository. |
-| `version` | empty | Version to publish (`--version`); a leading `v` is dropped, so `${{ github.ref_name }}` works. Required for `generic`. |
+| `version` | empty | Version to publish (`--version`); a leading `v` is dropped, so `${{ github.ref_name }}` works (oci: only from `v<semver>`, as `vendor-1` is a valid version there). Required for `generic`. |
 | `tag-prefix` | empty | Take the version from the tag on `HEAD` with this prefix (`--tag-prefix`), for monorepos. |
 | `path` | empty | composer, swift: package directory (`--path`). |
 | `workspace` | empty | npm: workspace to publish (`--workspace`). |
@@ -65,6 +65,14 @@ installed by the action: set them up in earlier steps, as for a local build. To 
 | `scope` | empty | swift: registry scope (`--scope`, required by `sreg swift publish`). |
 | `generic-files` | empty | generic: files to publish, one per line; glob patterns are expanded. |
 | `generic-labels` | empty | generic: `key=value` labels for every file, one per line or comma-separated. |
+| `source` | empty | oci: image to publish, an OCI image layout (directory or tar). Exactly one of `source`, `from-registry` and `chart` is required. See [Docker and OCI images](#docker-and-oci-images). |
+| `from-registry` | empty | oci: copy this image from another registry instead (`--from-registry`). |
+| `chart` | empty | oci: publish this Helm chart instead, a `.tgz` or a chart directory (`--chart`). |
+| `repository` | empty | oci (required): repository to publish to, `<repo>[:<tag>]`, without the registry's host. |
+| `tags` | empty | oci: manual tags to point at the image, one per line or comma-separated (one `--tag` each). |
+| `image` | empty | oci, with `source`: image to publish when the layout holds several, its reference name or digest (`--image`). |
+| `platform` | empty | oci, not with `chart`: platform to publish, e.g. `linux/amd64` (`--platform`). |
+| `no-referrers` | `false` | oci, not with `chart`: leave out the signatures, SBOMs and other artifacts attached to the image (`--no-referrers`). |
 | `extra-flags` | empty | Additional `sreg … publish` flags before `--`, e.g. `--tag beta` or `--no-symbols` (shell-like quoting, no expansion). |
 | `args` | empty | Arguments for the packaging tool, placed after `--`, e.g. `--locked` or `-c Release`. |
 | `dry-run` | `false` | Stop after the registry accepted the upload declaration (`--dry-run`). |
@@ -293,6 +301,95 @@ Deploy into a local directory first, then publish from it:
 
 With Gradle, point a `maven-publish` repository at a `file://` directory, run
 `./gradlew publish` and pass that directory as `from-dir`.
+
+#### Docker and OCI images
+
+The ecosystem `oci` needs `sreg` v0.7.0 or newer; with an older one the step fails before
+anything is published. Until this action's default catches up, set `sreg-version`.
+
+Build the image into an OCI layout and publish that file. The build needs Docker (Buildx);
+publishing does not: `sreg` reads the layout and uploads it itself, without a Docker
+daemon, so it may also run in a later job or on a runner without Docker. There is no
+`docker push` to the registry.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: docker/setup-buildx-action@v3 # the default builder cannot always write OCI layouts
+- uses: docker/build-push-action@v6
+  with:
+    context: .
+    outputs: type=oci,dest=image.tar
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    source: image.tar
+    repository: acme/api
+    version: ${{ github.ref_name }}
+    tags: |
+      stable
+```
+
+A version (`1.4.2`, or another name such as `main-abc123`) never moves; `tags` are manual
+tags, which do. The registry computes `latest`, `1` and `1.4` from the versions, so these
+cannot be set. Without `version`, `repository: acme/api:1.4.2` names the version too, and
+an image may have manual tags only.
+
+A rebuild rarely gives the same digest. With `skip-existing` (the default), a version that
+is already published with another image is reported as `skipped`; set it to `false` to fail
+instead.
+
+**Several platforms**: one layout holds them all.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: docker/setup-qemu-action@v3
+- uses: docker/setup-buildx-action@v3
+- uses: docker/build-push-action@v6
+  with:
+    context: .
+    platforms: linux/amd64,linux/arm64
+    outputs: type=oci,dest=image.tar
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    source: image.tar
+    repository: acme/api
+    version: ${{ github.ref_name }}
+```
+
+**A Helm chart**, packaged with the version of the tag:
+
+```yaml
+- uses: actions/checkout@v4
+- run: |
+    helm package charts/api --version "${GITHUB_REF_NAME#v}" --destination dist
+    mv dist/api-*.tgz dist/api.tgz
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    chart: dist/api.tgz
+    repository: acme/charts/api
+    version: ${{ github.ref_name }}
+```
+
+**A copy from another registry**, with the signatures and SBOMs attached to the image
+unless `no-referrers` is `true`:
+
+```yaml
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    from-registry: ghcr.io/acme/api:1.4.2
+    repository: acme/api:1.4.2
+```
 
 ### Monorepos
 
