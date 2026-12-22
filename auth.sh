@@ -3,7 +3,8 @@
 # variables), so that the package manager can install packages from the registry, and
 # writes the `file` output to $GITHUB_OUTPUT. Without the `write` input, the file is the
 # package manager's own user-level credentials file. Optionally also declares the
-# registry: the npm scope line, the cargo registry and the Swift scope.
+# registry: the npm scope line, the cargo registry and the Swift scope. For oci it runs
+# `docker login` instead, and `file` is Docker's configuration file.
 set -euo pipefail
 
 # shellcheck source=lib.sh
@@ -11,10 +12,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 ecosystem="$(printf '%s' "${INPUT_ECOSYSTEM:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 case "$ecosystem" in
-  composer | npm | cargo | nuget | swift | maven) ;;
+  composer | npm | cargo | nuget | swift | maven | oci) ;;
   "") fail "the input 'ecosystem' is required" ;;
   generic) fail "generic packages have no package manager: use kduma-OSS/serverless-registry-action/get" ;;
-  *) fail "unknown ecosystem '$ecosystem' (composer, npm, cargo, nuget, swift or maven)" ;;
+  *) fail "unknown ecosystem '$ecosystem' (composer, npm, cargo, nuget, swift, maven or oci)" ;;
 esac
 [ -n "${REGISTRY_URL:-}" ] || fail "the input 'registry' is required"
 
@@ -30,6 +31,7 @@ only_for() {
   fail "the input '$input' does not apply to $ecosystem (only to: $*)"
 }
 
+only_for write "${INPUT_WRITE:-}" composer npm cargo nuget swift maven
 only_for registry-name "${INPUT_REGISTRY_NAME:-}" cargo nuget maven
 only_for npm-scope "${INPUT_NPM_SCOPE:-}" npm
 only_for swift-scope "${INPUT_SWIFT_SCOPE:-}" swift
@@ -50,6 +52,40 @@ posix_path() {
 windows() {
   [ "${RUNNER_OS:-}" = Windows ] || command -v cygpath > /dev/null 2>&1
 }
+
+# Signs Docker in to the registry's host, so that later steps can pull images.
+docker_login() {
+  local host credentials username password
+  command -v docker > /dev/null 2>&1 ||
+    fail "oci: docker is not installed on this runner, and this mode runs 'docker login'"
+  # Docker addresses a registry by its host only.
+  [[ "$base" =~ ^https?://([A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?)$ ]] ||
+    fail "oci: the input 'registry' must be https://<host> without a path"
+  host="${BASH_REMATCH[1]}"
+
+  # `sreg auth` has no oci value. Its JSON for nuget holds the two sides of the token
+  # (the Basic login and password), whether from `token`, the registry URL or OIDC.
+  local cmd=(sreg auth nuget --json)
+  auth_flags cmd --project
+  credentials="$("${cmd[@]}")"
+  # `tr` drops the carriage returns jq prints on Windows.
+  username="$(jq -r '.username // empty' <<< "$credentials" | tr -d '\r')"
+  password="$(jq -r '.password // empty' <<< "$credentials" | tr -d '\r')"
+  if [ -z "$username" ] || [ -z "$password" ]; then fail "oci: sreg returned no credentials"; fi
+  # Mask the password: a part of the token, or a new OIDC token, is not a known secret.
+  echo "::add-mask::${password//\%/%25}"
+
+  local login=(docker login "$host" --username "$username" --password-stdin)
+  print_command "${login[@]}"
+  printf '%s' "$password" | "${login[@]}"
+}
+
+if [ "$ecosystem" = oci ]; then
+  docker_login
+  docker_config="$(posix_path "${DOCKER_CONFIG:-$HOME/.docker}")"
+  set_output file "$(native_path "$docker_config/config.json")"
+  exit 0
+fi
 
 # The user-level credentials file of the package manager.
 default_file() {

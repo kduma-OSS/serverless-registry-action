@@ -15,6 +15,9 @@ default is named in each release ("Default sreg release").
   `source` (an OCI image layout), `from-registry` or `chart`, and `repository`, `tags`,
   `image`, `platform` and `no-referrers` (`sreg oci publish`). It needs `sreg` v0.7.0 or
   newer and fails before publishing with an older one; set `sreg-version` accordingly.
+- `auth`: the ecosystem `oci` runs `docker login` for the registry's host with the token
+  (or OIDC), so that later steps can pull images. The output `file` is Docker's
+  `config.json`.
 
 ## [1.0.9] - 2026-10-29
 

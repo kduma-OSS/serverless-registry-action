@@ -8,7 +8,7 @@ Composite GitHub Actions for a
 | --- | --- |
 | [`kduma-OSS/serverless-registry-action/publish@v1`](#publish) | Installs `sreg` and publishes one package version (`sreg <ecosystem> publish`). |
 | [`kduma-OSS/serverless-registry-action/setup@v1`](#setup) | Installs `sreg` and adds it to `PATH`, for running it yourself. |
-| [`kduma-OSS/serverless-registry-action/auth@v1`](#auth) | Installs `sreg` and writes the registry's credentials for Composer, npm, cargo, NuGet, Swift or Maven (`sreg auth <ecosystem> --write`), so that installing packages works. |
+| [`kduma-OSS/serverless-registry-action/auth@v1`](#auth) | Installs `sreg` and writes the registry's credentials for Composer, npm, cargo, NuGet, Swift or Maven (`sreg auth <ecosystem> --write`), so that installing packages works, or signs Docker in to it. |
 | [`kduma-OSS/serverless-registry-action/get@v1`](#get) | Installs `sreg` and downloads the files of a generic package version (`sreg generic get`). |
 
 ```yaml
@@ -340,6 +340,8 @@ A rebuild rarely gives the same digest. With `skip-existing` (the default), a ve
 is already published with another image is reported as `skipped`; set it to `false` to fail
 instead.
 
+To pull the image in later steps, sign Docker in with [`auth`](#docker).
+
 **Several platforms**: one layout holds them all.
 
 ```yaml
@@ -527,11 +529,11 @@ right before the step that installs packages.
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `swift` or `maven`. |
+| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `swift` or `maven`; `oci` runs [`docker login`](#docker). |
 | `registry` | – (required) | Base URL of the registry; may carry the token as `https://<login>:<password>@host`. |
 | `token` | empty | Token (`REGISTRY_TOKEN`). Empty, and no credentials in `registry`: OIDC. |
 | `oidc-project` | empty | With OIDC: the project of the token. |
-| `write` | the package manager's user file (below) | Credentials file to write. |
+| `write` | the package manager's user file (below) | Credentials file to write; not for `oci`. |
 | `registry-name` | `sreg` | cargo, nuget, maven: registry name, NuGet source name, Maven server `<id>`. |
 | `npm-scope` | empty | npm: also write `@<scope>:registry=<registry>/npm/` to the file. |
 | `cargo-config` | `true` | cargo: also declare `[registries.<name>]` with `index = "sparse+<registry>/cargo/index/"` in `config.toml` next to the credentials file (left alone when it is declared already). |
@@ -540,7 +542,7 @@ right before the step that installs packages.
 
 | Output | Description |
 | --- | --- |
-| `file` | Path of the credentials file that was written. |
+| `file` | Path of the credentials file that was written; for `oci`, Docker's `config.json`. |
 
 Default credentials files:
 
@@ -552,6 +554,7 @@ Default credentials files:
 | nuget | `~/.nuget/NuGet/NuGet.Config`; on Windows `%APPDATA%\NuGet\NuGet.Config` |
 | swift | `~/.netrc`; on Windows `%USERPROFILE%\_netrc` |
 | maven | `~/.m2/settings.xml` |
+| oci | written by Docker: `config.json` in `$DOCKER_CONFIG` (default `~/.docker`), or the credential helper it names |
 
 Composite actions have no post step, so the file stays on the runner after the job. That
 does not matter on GitHub-hosted runners; on self-hosted runners prefer short-lived OIDC
@@ -598,6 +601,24 @@ tokens, or pass a `write` path under `$RUNNER_TEMP` and point the package manage
 
 For Swift, `swift-scope: acme` also points the scope at the registry. For Maven, the
 `<repository>` (or `<mirror>`) of the build must use the `registry-name` as its `<id>`.
+
+### Docker
+
+With `ecosystem: oci`, `auth` runs `docker login <host of the registry>` with the token, so
+that later steps can pull images. Docker must be on the runner, and the token needs the
+`read` role. The password goes to Docker on standard input and is masked in the log.
+
+```yaml
+- uses: kduma-OSS/serverless-registry-action/auth@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_TOKEN }}
+- run: docker pull packages.example.com/acme/api:1.4.2
+```
+
+With OIDC, Docker stores a token that is valid for minutes only: pull right after `auth`,
+and pass a `token` for jobs that keep pulling.
 
 ## Get
 

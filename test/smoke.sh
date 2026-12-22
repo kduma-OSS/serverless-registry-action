@@ -9,8 +9,8 @@
 # - runs publish.sh with the fake sreg on PATH for a composer dry run and checks the
 #   arguments sreg got and the step outputs; an input of another ecosystem fails; for oci,
 #   checks the arguments of every input, hostile values and the minimum sreg version;
-# - runs auth.sh for composer, npm (with a scope), cargo (with the registry declaration)
-#   and OIDC, and get.sh with and without `sole`, and checks the files and outputs.
+# - runs auth.sh for composer, npm (with a scope), cargo (with the registry declaration),
+#   oci (with a fake docker) and OIDC, and get.sh with and without `sole`, and checks the files and outputs.
 #
 # - runs install.sh as on a Windows runner (RUNNER_OS=Windows), which unpacks the zip.
 #
@@ -441,6 +441,81 @@ elif grep -q "does not apply to composer" "$work/script.log" && [ ! -e "$work/sr
 else
   cat "$work/script.log" >&2
   fail "auth.sh failed without naming the input"
+fi
+
+# oci: `docker login` with the two sides of the token. The fake docker records its
+# arguments and what it reads from standard input.
+cat > "$work/bin/docker" << 'DOCKER'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$FAKE_SREG_LOG.docker"
+cat > "$FAKE_SREG_LOG.stdin"
+exit "${FAKE_DOCKER_STATUS:-0}"
+DOCKER
+chmod +x "$work/bin/docker"
+
+if run_script auth.sh INPUT_ECOSYSTEM=oci REGISTRY_URL=https://packages.example.com:8443/ \
+  REGISTRY_TOKEN='acme:se%cr e;t' DOCKER_CONFIG="$work/docker"; then
+  if [ "$(cat "$work/sreg.log.docker")" != "login packages.example.com:8443 --username acme --password-stdin" ]; then
+    fail "auth.sh ran: docker $(cat "$work/sreg.log.docker")"
+  elif [ "$(cat "$work/sreg.log.stdin")" != 'se%cr e;t' ]; then
+    fail "auth.sh passed the wrong password to docker"
+  elif [ "$(grep -c 'se%' "$work/script.log")" != 1 ] ||
+    ! grep -qxF '::add-mask::se%25cr e;t' "$work/script.log"; then
+    fail "auth.sh printed the password: $(cat "$work/script.log")"
+  elif ! grep -qxF "file=$(native "$work/docker/config.json")" "$work/github_output"; then
+    fail "auth.sh wrote the outputs: $(cat "$work/github_output")"
+  else
+    pass "auth.sh signs docker in and prints the password only to mask it"
+  fi
+else
+  cat "$work/script.log" >&2
+  fail "auth.sh failed for oci"
+fi
+
+if run_script auth.sh INPUT_ECOSYSTEM=oci REGISTRY_URL=https://packages.example.com \
+  ACTIONS_ID_TOKEN_REQUEST_URL=https://token.example.com INPUT_OIDC_PROJECT=acme &&
+  [ "$(cat "$work/sreg.log.all")" = "auth nuget --json --oidc --project acme" ] &&
+  [ "$(cat "$work/sreg.log.docker")" = "login packages.example.com --username _ --password-stdin" ] &&
+  [ "$(cat "$work/sreg.log.stdin")" = gh.jwt ]; then
+  pass "auth.sh signs docker in with OIDC"
+else
+  cat "$work/script.log" >&2
+  fail "auth.sh did not sign docker in with OIDC"
+fi
+
+if run_script auth.sh INPUT_ECOSYSTEM=oci REGISTRY_URL=https://packages.example.com \
+  REGISTRY_TOKEN=acme:secret FAKE_DOCKER_STATUS=1; then
+  fail "auth.sh ignored a failed docker login"
+else
+  pass "auth.sh fails when docker login fails"
+fi
+
+# Usage: reject_docker_login <message> <variable>...
+reject_docker_login() {
+  local message="$1"
+  shift
+  rm -f "$work/sreg.log.docker"
+  if run_script auth.sh INPUT_ECOSYSTEM=oci REGISTRY_TOKEN=acme:secret "$@"; then
+    fail "auth.sh accepted oci with: $*"
+  elif grep -qF -e "$message" "$work/script.log" && [ ! -e "$work/sreg.log" ] &&
+    [ ! -e "$work/sreg.log.docker" ]; then
+    pass "auth.sh rejects oci with: $*"
+  else
+    cat "$work/script.log" >&2
+    fail "auth.sh failed with the wrong message for oci with: $*"
+  fi
+}
+reject_docker_login "without a path" REGISTRY_URL=https://example.com/packages
+reject_docker_login "without a path" REGISTRY_URL=https://--config
+reject_docker_login "does not apply to oci" REGISTRY_URL=https://packages.example.com INPUT_WRITE=config.json
+
+# Without docker on PATH; symbolic links to the few tools the script needs stand in for it.
+if ! $windows; then
+  mkdir -p "$work/no-docker"
+  for tool in bash dirname sed tr; do
+    ln -s "$(command -v "$tool")" "$work/no-docker/$tool"
+  done
+  reject_docker_login "docker is not installed" REGISTRY_URL=https://packages.example.com PATH="$work/no-docker"
 fi
 
 # --- get.sh ----------------------------------------------------------------------------

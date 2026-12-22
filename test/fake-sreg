@@ -6,6 +6,7 @@
 #
 # - `<ecosystem> publish` prints the JSON that `sreg <ecosystem> publish --json` prints;
 # - `auth <ecosystem> --write <file>` appends `<ecosystem> token=<token>` to the file;
+# - `auth nuget --json` prints the two sides of the token (`_` and `gh.jwt` with OIDC);
 # - `generic get <name> <version> --json` prints a feed entry (`latest` and constraints
 #   resolve to 1.4.0); without `--json` it writes one file (`--sole`) or two into `--out`
 #   and prints their paths.
@@ -48,6 +49,12 @@ has_flag() {
   done
   return 1
 }
+
+if [ "${1:-}" = auth ] && [ "${2:-}" = nuget ] && has_flag --json "$@"; then
+  token="${REGISTRY_TOKEN-_:gh.jwt}"
+  printf '{"eco":"nuget","username":"%s","password":"%s"}\n' "${token%%:*}" "${token#*:}"
+  exit 0
+fi
 
 if [ "${1:-}" = auth ]; then
   file="$(option --write "$@")" || {
