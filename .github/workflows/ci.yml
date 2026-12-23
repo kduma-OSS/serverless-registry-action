@@ -133,13 +133,12 @@ jobs:
             stable
             prod
           image: api
-          platform: linux/amd64
           no-referrers: true
           sreg-version: v9.9.9
       - name: Check the arguments of the image
         run: |
           cat "$RUNNER_TEMP/sreg-oci.log"
-          test "$(paste -sd' ' "$RUNNER_TEMP/sreg-oci.log")" = "oci publish --json image.tar acme/api --version 1.4.2 --tag stable --tag prod --image api --platform linux/amd64 --no-referrers --skip-existing"
+          test "$(paste -sd' ' "$RUNNER_TEMP/sreg-oci.log")" = "oci publish --json image.tar acme/api --version 1.4.2 --tag stable --tag prod --image api --no-referrers --skip-existing"
 
       - id: alias
         name: Run the deprecated root action

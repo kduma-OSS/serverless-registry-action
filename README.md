@@ -67,12 +67,14 @@ installed by the action: set them up in earlier steps, as for a local build. To 
 | `generic-labels` | empty | generic: `key=value` labels for every file, one per line or comma-separated. |
 | `source` | empty | oci: image to publish, an OCI image layout (directory or tar). Exactly one of `source`, `from-registry` and `chart` is required. See [Docker and OCI images](#docker-and-oci-images). |
 | `from-registry` | empty | oci: copy this image from another registry instead (`--from-registry`). |
-| `chart` | empty | oci: publish this Helm chart instead, a `.tgz` or a chart directory (`--chart`). |
-| `repository` | empty | oci (required): repository to publish to, `<repo>[:<tag>]`, without the registry's host. |
+| `from-username`, `from-password` | empty | oci, with `from-registry`: credentials for the other registry; pass the password from a secret. It is masked and never on a command line. |
+| `chart` | empty | oci: publish this Helm chart instead, a `.tgz` or a chart directory (`--chart`). Its version is the published version. |
+| `repository` | empty | oci (required): repository to publish to, `<repo>[:<tag>]`, without the registry's host. With `chart`, the name of the chart is appended. |
 | `tags` | empty | oci: manual tags to point at the image, one per line or comma-separated (one `--tag` each). |
 | `image` | empty | oci, with `source`: image to publish when the layout holds several, its reference name or digest (`--image`). |
-| `platform` | empty | oci, not with `chart`: platform to publish, e.g. `linux/amd64` (`--platform`). |
+| `platform` | empty | oci, with `from-registry`: copy only this platform, e.g. `linux/amd64` (`--platform`). |
 | `no-referrers` | `false` | oci, not with `chart`: leave out the signatures, SBOMs and other artifacts attached to the image (`--no-referrers`). |
+| `replace-signatures` | `false` | oci: replace a published cosign signature, attestation or SBOM that differs (`--replace-signatures`); the token must be allowed to delete it. |
 | `extra-flags` | empty | Additional `sreg … publish` flags before `--`, e.g. `--tag beta` or `--no-symbols` (shell-like quoting, no expansion). |
 | `args` | empty | Arguments for the packaging tool, placed after `--`, e.g. `--locked` or `-c Release`. |
 | `dry-run` | `false` | Stop after the registry accepted the upload declaration (`--dry-run`). |
@@ -337,8 +339,8 @@ cannot be set. Without `version`, `repository: acme/api:1.4.2` names the version
 an image may have manual tags only.
 
 A rebuild rarely gives the same digest. With `skip-existing` (the default), a version that
-is already published with another image is reported as `skipped`; set it to `false` to fail
-instead.
+is already published with another image is reported as `skipped`, with a warning when the
+token may list the repository (`read` role); set it to `false` to fail instead.
 
 To pull the image in later steps, sign Docker in with [`auth`](#docker).
 
@@ -376,9 +378,11 @@ To pull the image in later steps, sign Docker in with [`auth`](#docker).
     registry: https://packages.example.com
     token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
     chart: dist/api.tgz
-    repository: acme/charts/api
-    version: ${{ github.ref_name }}
+    repository: acme/charts
 ```
+
+As with `helm push`, the name of the chart is appended to `repository` (here
+`acme/charts/api`) and the version is the one of the chart, so `version` is not allowed.
 
 **A copy from another registry**, with the signatures and SBOMs attached to the image
 unless `no-referrers` is `true`:
@@ -390,8 +394,13 @@ unless `no-referrers` is `true`:
     registry: https://packages.example.com
     token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
     from-registry: ghcr.io/acme/api:1.4.2
+    from-username: ${{ github.actor }} # both only for a private image
+    from-password: ${{ secrets.GITHUB_TOKEN }}
     repository: acme/api:1.4.2
 ```
+
+Without `from-username` and `from-password`, `sreg` uses the login that `docker login` saved
+in Docker's `config.json`, if there is one.
 
 ### Monorepos
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs `sreg <ecosystem> publish --json` with the action's inputs (INPUT_* variables)
-# and writes the `name`, `version`, `url` and `skipped` outputs to $GITHUB_OUTPUT.
+# and writes the `name`, `version`, `url` and `skipped` outputs to $GITHUB_OUTPUT. Warns when an
+# image was skipped although another one is published.
 set -euo pipefail
 
 # shellcheck source=lib.sh
@@ -40,6 +41,8 @@ only_for generic-labels "${INPUT_GENERIC_LABELS:-}" generic
 only_for source "${INPUT_SOURCE:-}" oci
 only_for from-registry "${INPUT_FROM_REGISTRY:-}" oci
 only_for chart "${INPUT_CHART:-}" oci
+only_for from-username "${INPUT_FROM_USERNAME:-}" oci
+only_for from-password "${INPUT_FROM_PASSWORD:-}" oci
 only_for repository "${INPUT_REPOSITORY:-}" oci
 only_for tags "${INPUT_TAGS:-}" oci
 only_for image "${INPUT_IMAGE:-}" oci
@@ -47,6 +50,9 @@ only_for platform "${INPUT_PLATFORM:-}" oci
 no_referrers=""
 if is_true "${INPUT_NO_REFERRERS:-false}"; then no_referrers=true; fi
 only_for no-referrers "$no_referrers" oci
+replace_signatures=""
+if is_true "${INPUT_REPLACE_SIGNATURES:-false}"; then replace_signatures=true; fi
+only_for replace-signatures "$replace_signatures" oci
 
 if [ -n "${INPUT_SOURCE_REGISTRY_INDEX:-}" ] && [ -z "${INPUT_ARCHIVE:-}" ]; then
   fail "the input 'source-registry-index' needs 'archive'"
@@ -70,7 +76,7 @@ path_argument() {
 # Appends the arguments of `sreg oci publish` to cmd: the image comes from exactly one of
 # `source`, `from-registry` and `chart`, and goes to `repository`.
 oci_arguments() {
-  local repository version tag sources=0 named=false
+  local repository version tag sources=0
   for value in "${INPUT_SOURCE:-}" "${INPUT_FROM_REGISTRY:-}" "${INPUT_CHART:-}"; do
     [ -z "$value" ] || sources=$((sources + 1))
   done
@@ -80,15 +86,26 @@ oci_arguments() {
   case "$repository" in
     "") fail "oci: the input 'repository' is required" ;;
     -*) fail "oci: the input 'repository' must not start with '-'" ;;
-    *:*) named=true ;;
   esac
   [ -z "${INPUT_TAG_PREFIX:-}" ] || fail "oci: 'tag-prefix' is not supported, pass 'version'"
   [ -z "${INPUT_ARGS:-}" ] || fail "oci: 'args' is not supported, there is no packaging tool; use 'extra-flags' for flags of sreg"
   if [ -n "${INPUT_IMAGE:-}" ] && [ -z "${INPUT_SOURCE:-}" ]; then
     fail "oci: the input 'image' needs 'source'"
   fi
+  if [ -n "${INPUT_PLATFORM:-}" ] && [ -z "${INPUT_FROM_REGISTRY:-}" ]; then
+    fail "oci: the input 'platform' needs 'from-registry'; a layout is published with all its platforms"
+  fi
+  if [ -n "${INPUT_FROM_USERNAME:-}${INPUT_FROM_PASSWORD:-}" ]; then
+    [ -n "${INPUT_FROM_REGISTRY:-}" ] || fail "oci: the inputs 'from-username' and 'from-password' need 'from-registry'"
+    if [ -z "${INPUT_FROM_USERNAME:-}" ] || [ -z "${INPUT_FROM_PASSWORD:-}" ]; then
+      fail "oci: the inputs 'from-username' and 'from-password' are needed together"
+    fi
+  fi
+  if [ -n "$replace_signatures" ] && [ -n "$no_referrers" ]; then
+    fail "oci: the inputs 'replace-signatures' and 'no-referrers' cannot be combined"
+  fi
   if [ -n "${INPUT_CHART:-}" ]; then
-    [ -z "${INPUT_PLATFORM:-}" ] || fail "oci: the input 'platform' cannot be combined with 'chart'"
+    [ -z "${INPUT_VERSION:-}" ] || fail "oci: the input 'version' cannot be combined with 'chart': the version is the one of the chart"
     [ -z "$no_referrers" ] || fail "oci: the input 'no-referrers' cannot be combined with 'chart'"
   fi
 
@@ -104,21 +121,26 @@ oci_arguments() {
     # Any name can be a version here (`vendor-1`), so drop the `v` only of v<semver>.
     if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-_+].*)?$ ]]; then version="${version#v}"; fi
     cmd+=(--version "$version")
-    named=true
   fi
   while IFS= read -r tag || [ -n "$tag" ]; do
     tag="$(trim "$tag")"
     [ -z "$tag" ] && continue
     cmd+=(--tag "$tag")
-    named=true
   done < <(printf '%s\n' "${INPUT_TAGS:-}" | tr ',' '\n')
-  # A chart and an image reference carry a version of their own; a layout does not.
-  if [ "$named" = false ] && [ -n "${INPUT_SOURCE:-}" ] && [ -z "${INPUT_EXTRA_FLAGS:-}" ]; then
-    fail "oci: nothing names the image: pass 'version', 'tags' or a tag in 'repository'"
-  fi
   [ -z "${INPUT_IMAGE:-}" ] || cmd+=(--image "$INPUT_IMAGE")
   [ -z "${INPUT_PLATFORM:-}" ] || cmd+=(--platform "$INPUT_PLATFORM")
   [ -z "$no_referrers" ] || cmd+=(--no-referrers)
+  [ -z "$replace_signatures" ] || cmd+=(--replace-signatures)
+  if [ -n "${INPUT_FROM_PASSWORD:-}" ]; then
+    # Through the environment, so that the password is not in the list of processes. The
+    # substitution drops line breaks at the end, which a pasted secret often has.
+    cmd+=(--from-username "$INPUT_FROM_USERNAME")
+    SREG_FROM_PASSWORD="$(printf '%s' "$INPUT_FROM_PASSWORD")"
+    [ -n "$SREG_FROM_PASSWORD" ] || fail "oci: the input 'from-password' is empty"
+    mask "$SREG_FROM_PASSWORD"
+    export SREG_FROM_PASSWORD
+    unset INPUT_FROM_PASSWORD
+  fi
 }
 
 cmd=(sreg "$ecosystem" publish --json)
@@ -188,7 +210,13 @@ result="$("${cmd[@]}")" || status=$?
 printf '%s\n' "$result"
 if [ "$status" -ne 0 ]; then
   case "$status" in
-    2) echo "::error::the version is already published (set skip-existing: true to ignore this)" >&2 ;;
+    2)
+      if [ "$ecosystem" = oci ]; then
+        echo "::error::the version, a tag or an attached artifact is already published with other content; the message of sreg above says which" >&2
+      else
+        echo "::error::the version is already published (set skip-existing: true to ignore this)" >&2
+      fi
+      ;;
     3) echo "::error::this sreg release is too old for the registry; raise sreg-version" >&2 ;;
   esac
   exit "$status"
@@ -200,6 +228,16 @@ name="$(field '.name // empty')"
 version="$(field '.version // empty')"
 url="$(field '.url // empty')"
 skipped="$(field 'if .skipped == true then "true" else "false" end')"
+
+# oci: skip-existing also passes over what is published under the same name with other content.
+if [ "$(field '.digestMismatch == true')" = true ]; then
+  message="$(field '"\(.name) \(.version) is already published with another image: the registry has \(.storedDigest), this one is \(.localDigest) and was not published"')"
+  echo "::warning::$(escape_data "$message")"
+fi
+while IFS= read -r message; do
+  [ -z "$message" ] || echo "::warning::$(escape_data "$message")"
+done <<< "$(field '.referrers[]? | select(.digestMismatch == true) |
+  "\(.version) is already published with other content: the registry has \(.storedDigest), this one is \(.digest) and was not published"')"
 
 set_output name "$name"
 set_output version "$version"

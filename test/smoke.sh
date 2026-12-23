@@ -275,9 +275,9 @@ check_oci "a layout with the version in the repository" \
   -- INPUT_SOURCE=image.tar INPUT_REPOSITORY=acme/api:1.4.2
 check_oci "every input of a layout" \
   image.tar acme/api --version 1.4.2 --tag stable --tag prod --tag edge --image api \
-  --platform linux/amd64 --no-referrers --dry-run --skip-existing --parallel 8 \
+  --no-referrers --dry-run --skip-existing --parallel 8 \
   -- INPUT_SOURCE=image.tar INPUT_REPOSITORY=acme/api INPUT_VERSION=v1.4.2 \
-  INPUT_TAGS=$'stable, prod\n\n  edge\r\n' INPUT_IMAGE=api INPUT_PLATFORM=linux/amd64 \
+  INPUT_TAGS=$'stable, prod\n\n  edge\r\n' INPUT_IMAGE=api \
   INPUT_NO_REFERRERS=true INPUT_DRY_RUN=true INPUT_SKIP_EXISTING=true \
   INPUT_EXTRA_FLAGS="--parallel 8"
 check_oci "tags without a version" image.tar acme/api --tag edge \
@@ -292,10 +292,42 @@ check_oci "a copy from another registry" \
   --from-registry ghcr.io/acme/api:1.4.2 acme/api:1.4.2 --tag stable --platform linux/arm64 --no-referrers \
   -- INPUT_FROM_REGISTRY=ghcr.io/acme/api:1.4.2 INPUT_REPOSITORY=acme/api:1.4.2 \
   INPUT_TAGS=stable INPUT_PLATFORM=linux/arm64 INPUT_NO_REFERRERS=true
-check_oci "a Helm chart" --chart dist/api.tgz acme/charts/api --version 1.4.2 \
-  -- INPUT_CHART=dist/api.tgz INPUT_REPOSITORY=acme/charts/api INPUT_VERSION=1.4.2
-check_oci "a Helm chart without a version" --chart charts/api acme/charts/api \
-  -- INPUT_CHART=charts/api INPUT_REPOSITORY=acme/charts/api
+check_oci "a Helm chart" --chart dist/api.tgz acme/charts --tag stable \
+  -- INPUT_CHART=dist/api.tgz INPUT_REPOSITORY=acme/charts INPUT_TAGS=stable
+check_oci "an artifact for a published image" sbom.tar acme/api \
+  -- INPUT_SOURCE=sbom.tar INPUT_REPOSITORY=acme/api
+check_oci "a replaced signature" image.tar acme/api:1.4.2 --replace-signatures \
+  -- INPUT_SOURCE=image.tar INPUT_REPOSITORY=acme/api:1.4.2 INPUT_REPLACE_SIGNATURES=true
+
+# The credentials of the other registry: the password is only in the environment of sreg.
+check_oci "a copy with credentials" --from-registry ghcr.io/acme/api:1.4.2 acme/api:1.4.2 \
+  --from-username robot \
+  -- INPUT_FROM_REGISTRY=ghcr.io/acme/api:1.4.2 INPUT_REPOSITORY=acme/api:1.4.2 \
+  INPUT_FROM_USERNAME=robot INPUT_FROM_PASSWORD=$'pa%ss\n'
+if ! grep -qxF 'SREG_FROM_PASSWORD=pa%ss' "$work/sreg.log.env" ||
+  ! grep -qxF 'INPUT_FROM_PASSWORD=<unset>' "$work/sreg.log.env"; then
+  fail "publish.sh passed the wrong source password: $(cat "$work/sreg.log.env")"
+elif [ "$(grep -c 'pa%' "$work/publish.log")" != 1 ] ||
+  ! grep -qxF '::add-mask::pa%25ss' "$work/publish.log"; then
+  fail "publish.sh printed the source password: $(cat "$work/publish.log")"
+else
+  pass "publish.sh hands the source password over in the environment and masks it"
+fi
+
+# Another image or signature under the same name is skipped with a warning.
+mismatch='{"skipped":true,"eco":"oci","name":"acme/api","version":"1.4.2","localDigest":"sha256:aa","storedDigest":"sha256:bb","digestMismatch":true,"referrers":[{"version":"sha256-aa.sig","digest":"sha256:cc","status":"skipped","storedDigest":"sha256:dd","digestMismatch":true},{"version":"other","digest":"sha256:ee","status":"published"}]}'
+for case in "true|2" "false|0"; do
+  result="${mismatch//\"digestMismatch\":true/\"digestMismatch\":${case%|*}}"
+  if publish INPUT_ECOSYSTEM=oci REGISTRY_URL=https://packages.example.com REGISTRY_TOKEN=t \
+    INPUT_SOURCE=image.tar INPUT_REPOSITORY=acme/api:1.4.2 FAKE_SREG_RESULT="$result" &&
+    [ "$(grep -c '^::warning::' "$work/publish.log")" = "${case#*|}" ] &&
+    [ "$(cat "$work/github_output")" = "$(printf 'name=acme/api\nversion=1.4.2\nurl=\nskipped=true')" ]; then
+    pass "publish.sh reports a skipped image, digestMismatch ${case%|*}"
+  else
+    cat "$work/publish.log" "$work/github_output" >&2
+    fail "publish.sh reported a skipped image wrongly, digestMismatch ${case%|*}"
+  fi
+done
 check_oci "OIDC with a project" image.tar acme/api:1.4.2 --oidc --oidc-project acme \
   -- INPUT_SOURCE=image.tar INPUT_REPOSITORY=acme/api:1.4.2 REGISTRY_TOKEN= \
   ACTIONS_ID_TOKEN_REQUEST_URL=https://token.example.com INPUT_OIDC_PROJECT=acme
@@ -308,16 +340,23 @@ check_oci "a chart that looks like a flag" --chart ./-c.tgz acme/charts/api \
 hostile="a b'c\"d \$(touch $work/pwned) \`touch $work/pwned\`; * \\ &"$'\n::warning::x'
 hostile_line="${hostile%%$'\n'*}"
 check_oci "hostile values of a layout" "$hostile" "$hostile" --version "$hostile" \
-  --tag "$hostile_line" --tag "::warning::x" --image "$hostile" --platform "$hostile" \
+  --tag "$hostile_line" --tag "::warning::x" --image "$hostile" \
   -- INPUT_SOURCE="$hostile" INPUT_REPOSITORY="$hostile" INPUT_VERSION="$hostile" \
-  INPUT_TAGS="$hostile" INPUT_IMAGE="$hostile" INPUT_PLATFORM="$hostile"
+  INPUT_TAGS="$hostile" INPUT_IMAGE="$hostile"
 if grep -q '^::' "$work/publish.log"; then
   fail "publish.sh printed a workflow command from an input"
 else
   pass "publish.sh prints no workflow command from an input"
 fi
 check_oci "a hostile image reference" --from-registry "$hostile" acme/api:1.4.2 \
-  -- INPUT_FROM_REGISTRY="$hostile" INPUT_REPOSITORY=acme/api:1.4.2
+  --platform "$hostile" --from-username "$hostile" \
+  -- INPUT_FROM_REGISTRY="$hostile" INPUT_REPOSITORY=acme/api:1.4.2 INPUT_PLATFORM="$hostile" \
+  INPUT_FROM_USERNAME="$hostile" INPUT_FROM_PASSWORD="$hostile"
+if [ "$(grep -c '^::' "$work/publish.log")" = 1 ] && grep -q '^::add-mask::a b' "$work/publish.log"; then
+  pass "publish.sh masks a hostile password with one workflow command"
+else
+  fail "publish.sh printed a workflow command from a password: $(cat "$work/publish.log")"
+fi
 check_oci "a hostile chart path" --chart "$hostile" acme/charts/api \
   -- INPUT_CHART="$hostile" INPUT_REPOSITORY=acme/charts/api
 if [ -e "$work/pwned" ]; then
@@ -333,16 +372,22 @@ reject_oci "cannot be combined" "${layout[@]}" INPUT_FROM_REGISTRY=ghcr.io/acme/
 reject_oci "cannot be combined" "${layout[@]}" INPUT_CHART=charts/api
 reject_oci "cannot be combined" INPUT_REPOSITORY=acme/api INPUT_FROM_REGISTRY=ghcr.io/acme/api:1 INPUT_CHART=charts/api
 reject_oci "must not start with '-'" INPUT_SOURCE=image.tar INPUT_REPOSITORY=--login
-reject_oci "nothing names the image" INPUT_SOURCE=image.tar INPUT_REPOSITORY=acme/api INPUT_TAGS=" , "
 reject_oci "'image' needs 'source'" INPUT_FROM_REGISTRY=ghcr.io/acme/api:1 INPUT_REPOSITORY=acme/api INPUT_IMAGE=api
-reject_oci "cannot be combined with 'chart'" INPUT_CHART=charts/api INPUT_REPOSITORY=acme/api INPUT_PLATFORM=linux/amd64
+reject_oci "'platform' needs 'from-registry'" "${layout[@]}" INPUT_PLATFORM=linux/amd64
+reject_oci "'platform' needs 'from-registry'" INPUT_CHART=charts/api INPUT_REPOSITORY=acme/api INPUT_PLATFORM=linux/amd64
+reject_oci "cannot be combined with 'chart'" INPUT_CHART=charts/api INPUT_REPOSITORY=acme/api INPUT_VERSION=1.4.2
+reject_oci "need 'from-registry'" "${layout[@]}" INPUT_FROM_USERNAME=robot INPUT_FROM_PASSWORD=p
+reject_oci "needed together" INPUT_FROM_REGISTRY=ghcr.io/acme/api:1 INPUT_REPOSITORY=acme/api:1.0.0 INPUT_FROM_USERNAME=robot
+reject_oci "needed together" INPUT_FROM_REGISTRY=ghcr.io/acme/api:1 INPUT_REPOSITORY=acme/api:1.0.0 INPUT_FROM_PASSWORD=p
+reject_oci "cannot be combined" "${layout[@]}" INPUT_NO_REFERRERS=true INPUT_REPLACE_SIGNATURES=true
 reject_oci "cannot be combined with 'chart'" INPUT_CHART=charts/api INPUT_REPOSITORY=acme/api INPUT_NO_REFERRERS=true
 reject_oci "expected true or false" "${layout[@]}" INPUT_NO_REFERRERS=maybe
 reject_oci "'tag-prefix' is not supported" "${layout[@]}" INPUT_TAG_PREFIX=api/v
 reject_oci "'args' is not supported" "${layout[@]}" INPUT_ARGS=--locked
 reject_oci "does not apply to oci" "${layout[@]}" INPUT_PATH=.
 reject_oci "does not apply to oci" "${layout[@]}" INPUT_ARCHIVE=image.tar
-for input in SOURCE=a FROM_REGISTRY=a CHART=a REPOSITORY=a TAGS=a IMAGE=a PLATFORM=a NO_REFERRERS=true; do
+for input in SOURCE=a FROM_REGISTRY=a CHART=a REPOSITORY=a TAGS=a IMAGE=a PLATFORM=a NO_REFERRERS=true \
+  FROM_USERNAME=a FROM_PASSWORD=a REPLACE_SIGNATURES=true; do
   reject_oci "does not apply to npm" INPUT_ECOSYSTEM=npm "INPUT_$input"
 done
 
