@@ -8,6 +8,7 @@
 #   a second run reuses the installed release without downloading it;
 # - runs publish.sh with the fake sreg on PATH for a composer dry run and checks the
 #   arguments sreg got and the step outputs; an input of another ecosystem fails;
+# - checks the dev build inputs of publish.sh and get.sh, and runs dev-version.sh;
 # - runs auth.sh for composer, npm (with a scope), cargo (with the registry declaration)
 #   and OIDC, and get.sh with and without `sole`, and checks the files and outputs.
 #
@@ -186,7 +187,7 @@ if publish INPUT_ECOSYSTEM=composer REGISTRY_URL=https://packages.example.com \
   expected="composer publish --json --path packages/sdk --dry-run --skip-existing --label a b=c -- --no-dev"
   actual="$(paste -sd' ' "$work/sreg.log")"
   outputs="$(cat "$work/github_output")"
-  expected_outputs="$(printf 'name=acme/sdk\nversion=1.2.0\nurl=\nskipped=false')"
+  expected_outputs="$(printf 'name=acme/sdk\nversion=1.2.0\nurl=\nskipped=false\nchannel=')"
   if [ "$actual" != "$expected" ]; then
     fail "publish.sh passed: $actual (expected: $expected)"
   elif [ "$(sed -n 5p "$work/sreg.log")" != packages/sdk ] || [ "$(sed -n 9p "$work/sreg.log")" != "a b=c" ]; then
@@ -236,6 +237,56 @@ for rejected in "INPUT_ECOSYSTEM=npm INPUT_ARCHIVE=a.tgz INPUT_WORKSPACE=w|canno
   "INPUT_ECOSYSTEM=cargo INPUT_SOURCE_REGISTRY_INDEX=sparse+https://x/|needs 'archive'" \
   "INPUT_ECOSYSTEM=maven INPUT_ARCHIVE=a.jar|does not apply to maven" \
   "INPUT_ECOSYSTEM=npm INPUT_SOURCE_REGISTRY_INDEX=sparse+https://x/ INPUT_ARCHIVE=a.tgz|does not apply to npm"; do
+  vars="${rejected%%|*}"
+  message="${rejected#*|}"
+  # shellcheck disable=SC2086
+  if publish REGISTRY_URL=https://packages.example.com REGISTRY_TOKEN=t $vars; then
+    fail "publish.sh accepted: $vars"
+  elif grep -q "$message" "$work/publish.log" && [ ! -e "$work/sreg.log" ]; then
+    pass "publish.sh rejects: $vars"
+  else
+    cat "$work/publish.log" >&2
+    fail "publish.sh failed with the wrong message for: $vars"
+  fi
+done
+
+# --- Dev builds ------------------------------------------------------------------------
+dev_version=1.2.1-alpha.0.main.20261223101502.g3f2a1bc
+# Runs publish.sh ($1: what is checked, $2: the expected sreg arguments, $3: the expected
+# version output, $4: the expected channel output, then the variables).
+publish_dev() {
+  local what="$1" expected="$2" version="$3" channel="$4"
+  shift 4
+  if publish REGISTRY_URL=https://packages.example.com REGISTRY_TOKEN=t INPUT_SKIP_EXISTING=false "$@" &&
+    [ "$(paste -sd' ' "$work/sreg.log")" = "$expected" ] &&
+    grep -qx "version=$version" "$work/github_output" &&
+    grep -qx "channel=$channel" "$work/github_output"; then
+    pass "publish.sh $what"
+  else
+    cat "$work/publish.log" "$work/sreg.log" "$work/github_output" >&2
+    fail "publish.sh: $what"
+  fi
+}
+publish_dev "publishes a dev build" "npm publish --json --dev" "$dev_version" main \
+  INPUT_ECOSYSTEM=npm INPUT_DEV=true
+publish_dev "passes channel, dev-base and build-number" \
+  "cargo publish --json --tag-prefix sdk/v --dev --channel pr-7 --dev-base 2.0.0 --build-number 42" \
+  "${dev_version/.main./.pr-7.}" pr-7 \
+  INPUT_ECOSYSTEM=cargo INPUT_CHANNEL=pr-7 INPUT_DEV_BASE=2.0.0 INPUT_BUILD_NUMBER=42 INPUT_TAG_PREFIX=sdk/v
+: > "$work/cli-linux"
+publish_dev "publishes a generic dev build without a version argument" \
+  "generic publish --json tools/cli $work/cli-linux --label os=linux --dev" "$dev_version" main \
+  INPUT_ECOSYSTEM=generic INPUT_DEV=true INPUT_PACKAGE=tools/cli \
+  INPUT_GENERIC_FILES="$work/cli-linux" INPUT_GENERIC_LABELS=os=linux
+
+for rejected in "INPUT_ECOSYSTEM=npm INPUT_DEV=true INPUT_VERSION=1.0.0|cannot be combined with 'dev'" \
+  "INPUT_ECOSYSTEM=npm INPUT_CHANNEL=main INPUT_VERSION=1.0.0|cannot be combined with 'dev'" \
+  "INPUT_ECOSYSTEM=npm INPUT_DEV_BASE=1.0.0 INPUT_VERSION=1.0.0|cannot be combined with 'dev'" \
+  "INPUT_ECOSYSTEM=generic INPUT_PACKAGE=a INPUT_BUILD_NUMBER=1 INPUT_VERSION=1.0.0|cannot be combined with 'dev'" \
+  "INPUT_ECOSYSTEM=npm INPUT_DEV_BASE=1.0.0|need 'dev: true' or 'channel'" \
+  "INPUT_ECOSYSTEM=npm INPUT_BUILD_NUMBER=1|need 'dev: true' or 'channel'" \
+  "INPUT_ECOSYSTEM=npm INPUT_DEV=maybe|expected true or false" \
+  "INPUT_ECOSYSTEM=npm INPUT_DEV=true FAKE_SREG_NO_DEV=1|need sreg 0.7.0 or newer"; do
   vars="${rejected%%|*}"
   message="${rejected#*|}"
   # shellcheck disable=SC2086
@@ -365,6 +416,71 @@ if run_script get.sh REGISTRY_URL=https://packages.example.com \
 else
   cat "$work/script.log" >&2
   fail "get.sh failed without sole"
+fi
+
+channel_version=1.4.1-alpha.0.pr-7.20261223101502.g3f2a1bc
+if run_script get.sh REGISTRY_URL=https://packages.example.com REGISTRY_TOKEN=acme:secret \
+  INPUT_NAME=acme/tool INPUT_VERSION=latest INPUT_PRERELEASE=false INPUT_CHANNEL=pr-7 \
+  INPUT_SOLE=true INPUT_OUT="$work/dev"; then
+  expected="$(printf '%s\n' \
+    "generic get acme/tool latest --json --sole --channel pr-7" \
+    "generic get acme/tool $channel_version --sole --out $work/dev")"
+  if [ "$(cat "$work/sreg.log.all")" = "$expected" ] &&
+    grep -qx "version=$channel_version" "$work/github_output"; then
+    pass "get.sh resolves a dev channel and downloads that version"
+  else
+    cat "$work/sreg.log.all" "$work/github_output" >&2
+    fail "get.sh resolved the dev channel wrongly"
+  fi
+else
+  cat "$work/script.log" >&2
+  fail "get.sh failed with channel"
+fi
+
+for rejected in "INPUT_PRERELEASE=true|cannot be combined with 'prerelease'" \
+  "INPUT_VERSION=^1|cannot be combined with the version" \
+  "FAKE_SREG_NO_DEV=1|need sreg 0.7.0 or newer"; do
+  vars="${rejected%%|*}"
+  message="${rejected#*|}"
+  if run_script get.sh REGISTRY_URL=https://packages.example.com REGISTRY_TOKEN=t \
+    INPUT_NAME=acme/tool INPUT_CHANNEL=main "$vars"; then
+    fail "get.sh accepted channel with: $vars"
+  elif grep -q "$message" "$work/script.log" && [ ! -e "$work/sreg.log" ]; then
+    pass "get.sh rejects channel with: $vars"
+  else
+    cat "$work/script.log" >&2
+    fail "get.sh failed with the wrong message for: $vars"
+  fi
+done
+
+# --- dev-version.sh --------------------------------------------------------------------
+mkdir -p "$work/repo/sub"
+if run_script dev-version.sh INPUT_PATH="$work/repo/sub" INPUT_CHANNEL=release-1 \
+  INPUT_DEV_BASE=2.0.0 INPUT_BUILD_NUMBER=7 INPUT_TAG_PREFIX=sdk/v; then
+  expected="dev-version --json --channel release-1 --dev-base 2.0.0 --build-number 7 --tag-prefix sdk/v"
+  expected_outputs="$(printf '%s\n' version=2.0.0-alpha.0.release-1.7.g3f2a1bc channel=release-1 \
+    base=2.0.0 number=7 sha=3f2a1bc0000000000000000000000000000000ff)"
+  if [ "$(cat "$work/sreg.log.all")" != "$expected" ]; then
+    fail "dev-version.sh ran: $(cat "$work/sreg.log.all")"
+  elif [ "$(cat "$work/github_output")" != "$expected_outputs" ]; then
+    fail "dev-version.sh wrote the outputs: $(cat "$work/github_output")"
+  elif [[ "$(cat "$work/sreg.log.pwd")" != */repo/sub ]]; then
+    fail "dev-version.sh ran in: $(cat "$work/sreg.log.pwd")"
+  else
+    pass "dev-version.sh runs sreg in 'path' and writes the outputs"
+  fi
+else
+  cat "$work/script.log" >&2
+  fail "dev-version.sh failed"
+fi
+
+if run_script dev-version.sh FAKE_SREG_NO_DEV=1; then
+  fail "dev-version.sh accepted an sreg without dev builds"
+elif grep -q "need sreg 0.7.0 or newer" "$work/script.log" && [ ! -e "$work/sreg.log" ]; then
+  pass "dev-version.sh rejects an sreg without dev builds"
+else
+  cat "$work/script.log" >&2
+  fail "dev-version.sh failed with the wrong message"
 fi
 
 if [ "$failures" -gt 0 ]; then

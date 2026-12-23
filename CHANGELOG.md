@@ -9,6 +9,12 @@ default is named in each release ("Default sreg release").
 
 ## [Unreleased]
 
+### Added
+
+- Dev builds (need `sreg` 0.7.0 or newer and a registry 0.7.0 or newer): `publish` takes
+  `dev`, `channel`, `dev-base` and `build-number` and has a `channel` output; `get` takes
+  `channel`; the new `dev-version` action prints the version of the dev build of a commit.
+
 ## [1.0.13] - 2026-12-17
 
 ### Changed

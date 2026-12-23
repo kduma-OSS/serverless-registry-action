@@ -29,11 +29,36 @@ inputs:
     required: false
     default: ""
   version:
-    description: "Version to publish (`--version`). Required for generic packages."
+    description: "Version to publish (`--version`). Required for generic packages, except for dev builds, which compute it."
     required: false
     default: ""
   tag-prefix:
     description: "Take the version from the tag on HEAD with this prefix, e.g. `sdk/v` (`--tag-prefix`)."
+    required: false
+    default: ""
+  dev:
+    description: >-
+      Publish a dev build of the commit on HEAD (`--dev`): the version is computed, so it
+      cannot be combined with `version`. Needs the git history (`fetch-depth: 0`) or
+      `dev-base`. Not for composer. Dev builds need sreg 0.7.0 or newer and a registry 0.7.0 or newer.
+    required: false
+    default: "false"
+  channel:
+    description: >-
+      Dev channel of the build (`--channel`), e.g. `main` or `pr-123`; implies `dev`. By
+      default sreg takes it from the ref. Dev builds need sreg 0.7.0 or newer and a registry 0.7.0 or newer.
+    required: false
+    default: ""
+  dev-base:
+    description: >-
+      With `dev` or `channel`: base version `X.Y.Z` of the dev build (`--dev-base`)
+      instead of the one derived from the release tags. Dev builds need sreg 0.7.0 or newer and a registry 0.7.0 or newer.
+    required: false
+    default: ""
+  build-number:
+    description: >-
+      With `dev` or `channel`: build number of the dev build (`--build-number`) instead of
+      the commit time of HEAD. Dev builds need sreg 0.7.0 or newer and a registry 0.7.0 or newer.
     required: false
     default: ""
   path:
@@ -123,6 +148,9 @@ outputs:
   skipped:
     description: "`true` when the version was already published and `skip-existing` let the step succeed."
     value: ${{ steps.publish.outputs.skipped }}
+  channel:
+    description: "Dev channel of a dev build (empty otherwise)."
+    value: ${{ steps.publish.outputs.channel }}
 
 runs:
   using: composite
@@ -144,6 +172,10 @@ runs:
         INPUT_OIDC_PROJECT: ${{ inputs.oidc-project }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_TAG_PREFIX: ${{ inputs.tag-prefix }}
+        INPUT_DEV: ${{ inputs.dev }}
+        INPUT_CHANNEL: ${{ inputs.channel }}
+        INPUT_DEV_BASE: ${{ inputs.dev-base }}
+        INPUT_BUILD_NUMBER: ${{ inputs.build-number }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_WORKSPACE: ${{ inputs.workspace }}
         INPUT_PACKAGE: ${{ inputs.package }}

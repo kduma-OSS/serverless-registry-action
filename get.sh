@@ -2,7 +2,8 @@
 # Downloads files of a generic package version with `sreg generic get`, using the get
 # action's inputs (INPUT_* variables), and writes the `version`, `files` and `path`
 # outputs to $GITHUB_OUTPUT. The version (`latest` or a constraint) is resolved first
-# (`--json`), then exactly that version is downloaded, so the outputs always agree.
+# (`--json`, with `--channel` for the newest dev build of a channel), then exactly that
+# version is downloaded, so the outputs always agree.
 set -euo pipefail
 
 # shellcheck source=lib.sh
@@ -14,6 +15,15 @@ name="$(trim "${INPUT_NAME:-}")"
 requested="$(trim "${INPUT_VERSION:-}")"
 requested="${requested:-latest}"
 out="${INPUT_OUT:-.}"
+channel="$(trim "${INPUT_CHANNEL:-}")"
+if [ -n "$channel" ]; then
+  [ "$requested" = latest ] ||
+    fail "the input 'channel' selects the newest dev build and cannot be combined with the version '$requested'"
+  if is_true "${INPUT_PRERELEASE:-false}"; then
+    fail "the input 'channel' cannot be combined with 'prerelease'"
+  fi
+  require_dev_sreg
+fi
 
 filters=()
 while IFS= read -r label || [ -n "$label" ]; do
@@ -31,6 +41,7 @@ auth_flags auth --oidc-project
 
 resolve=(sreg generic get "$name" "$requested" --json ${filters[@]+"${filters[@]}"})
 if is_true "${INPUT_PRERELEASE:-false}"; then resolve+=(--prerelease); fi
+if [ -n "$channel" ]; then resolve+=(--channel "$channel"); fi
 resolve+=(${auth[@]+"${auth[@]}"})
 print_command "${resolve[@]}"
 entry="$("${resolve[@]}")"

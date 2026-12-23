@@ -1,6 +1,6 @@
 # Releasing the action
 
-The actions (`publish`, `setup`, `auth`, `get` and the deprecated root alias) are released
+The actions (`publish`, `setup`, `auth`, `get`, `dev-version` and the deprecated root alias) are released
 together and versioned independently of the `sreg` CLI. A release is an annotated tag
 `vX.Y.Z` on `main` with a GitHub release, plus the moving major tag `v1` that users
 reference as `kduma-OSS/serverless-registry-action/<action>@v1`. Releases are made only by
@@ -8,7 +8,7 @@ the **Release** workflow (`.github/workflows/release.yml`); do not tag by hand.
 
 The `sreg` release the actions install by default is the `default:` of the `sreg-version`
 input, identical in every `action.yml` (the root one and `publish/`, `setup/`, `auth/`,
-`get/`; CI and `scripts/prepare-release.py` refuse files that disagree). Changing it is a release of the action like any other change (a
+`get/`, `dev-version/`; CI and `scripts/prepare-release.py` refuse files that disagree). Changing it is a release of the action like any other change (a
 patch release when nothing else changed), so `@v1` users get the new `sreg` and pinned
 users (`@v1.2.3`) keep theirs.
 

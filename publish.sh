@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs `sreg <ecosystem> publish --json` with the action's inputs (INPUT_* variables)
-# and writes the `name`, `version`, `url` and `skipped` outputs to $GITHUB_OUTPUT.
+# and writes the `name`, `version`, `url`, `skipped` and `channel` outputs to $GITHUB_OUTPUT.
 set -euo pipefail
 
 # shellcheck source=lib.sh
@@ -49,13 +49,29 @@ if [ -n "${INPUT_ARCHIVE:-}" ]; then
   done
 fi
 
+# A dev build: `dev`, or `channel`, which implies it.
+channel="$(trim "${INPUT_CHANNEL:-}")"
+dev_base="$(trim "${INPUT_DEV_BASE:-}")"
+build_number="$(trim "${INPUT_BUILD_NUMBER:-}")"
+dev=false
+if is_true "${INPUT_DEV:-false}" || [ -n "$channel" ]; then dev=true; fi
+if [ -n "${INPUT_VERSION:-}" ] && { [ "$dev" = true ] || [ -n "$dev_base$build_number" ]; }; then
+  fail "the input 'version' cannot be combined with 'dev', 'channel', 'dev-base' or 'build-number': a dev build computes its version"
+fi
+if [ "$dev" = false ] && [ -n "$dev_base$build_number" ]; then
+  fail "the inputs 'dev-base' and 'build-number' need 'dev: true' or 'channel'"
+fi
+if [ "$dev" = true ]; then require_dev_sreg; fi
+
 cmd=(sreg "$ecosystem" publish --json)
 
 if [ "$ecosystem" = generic ]; then
   [ -n "${INPUT_PACKAGE:-}" ] || fail "generic: the input 'package' (the package name) is required"
-  [ -n "${INPUT_VERSION:-}" ] || fail "generic: the input 'version' is required"
+  [ "$dev" = true ] || [ -n "${INPUT_VERSION:-}" ] || fail "generic: the input 'version' is required"
   [ -z "${INPUT_TAG_PREFIX:-}" ] || fail "generic: 'tag-prefix' is not supported, pass 'version'"
-  cmd+=("$INPUT_PACKAGE" "${INPUT_VERSION#v}")
+  cmd+=("$INPUT_PACKAGE")
+  # A dev build takes no version argument: every argument after the name is a file.
+  [ "$dev" = true ] || cmd+=("${INPUT_VERSION#v}")
   files=()
   while IFS= read -r pattern || [ -n "$pattern" ]; do
     pattern="$(trim "$pattern")"
@@ -94,6 +110,13 @@ else
   [ -z "${INPUT_SCOPE:-}" ] || cmd+=(--scope "$INPUT_SCOPE")
 fi
 
+if [ "$dev" = true ]; then
+  cmd+=(--dev)
+  [ -z "$channel" ] || cmd+=(--channel "$channel")
+  [ -z "$dev_base" ] || cmd+=(--dev-base "$dev_base")
+  [ -z "$build_number" ] || cmd+=(--build-number "$build_number")
+fi
+
 auth_flags cmd --oidc-project
 
 if is_true "${INPUT_DRY_RUN:-false}"; then cmd+=(--dry-run); fi
@@ -126,7 +149,10 @@ version="$(field '.version // empty')"
 url="$(field '.url // empty')"
 skipped="$(field 'if .skipped == true then "true" else "false" end')"
 
+channel="$(field '.channel // empty')"
+
 set_output name "$name"
 set_output version "$version"
 set_output url "$url"
 set_output skipped "$skipped"
+set_output channel "$channel"
