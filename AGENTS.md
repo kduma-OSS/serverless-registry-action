@@ -10,7 +10,7 @@ composite GitHub Actions that install the
 (checksum verified) and use it with a
 [Serverless Registry](https://github.com/kduma-OSS/serverless-registry-worker): `publish`
 (one package version), `setup` (only install), `auth` (credentials files for package
-managers) and `get` (download generic files). The publish action was split out of the
+managers), `get` (download generic files) and `dev-version` (the version of a dev build). The publish action was split out of the
 `action/` directory of the CLI repository with its history.
 
 ```
@@ -18,12 +18,14 @@ publish/action.yml  # publish: install.sh + publish.sh
 setup/action.yml    # setup: install.sh only
 auth/action.yml     # auth: install.sh + auth.sh
 get/action.yml      # get: install.sh + get.sh
+dev-version/action.yml  # dev-version: install.sh + dev-version.sh
 action.yml          # deprecated alias of publish/ for v1 (same inputs and outputs, a warning)
 install.sh          # installs sreg (reads only SREG_VERSION, i.e. the sreg-version input)
 publish.sh          # maps the INPUT_* variables to `sreg <ecosystem> publish --json`
 auth.sh             # maps the INPUT_* variables to `sreg auth <ecosystem> --write <file>`
 get.sh              # maps the INPUT_* variables to `sreg generic get` (resolve, download)
-lib.sh              # helpers sourced by the three scripts above (token / URL / OIDC choice)
+dev-version.sh      # maps the INPUT_* variables to `sreg dev-version --json`
+lib.sh              # helpers sourced by the four scripts above (token / URL / OIDC choice)
 test/               # smoke test, fake sreg and fake release builder
 scripts/            # prepare-release.py (version, action.yml defaults, changelog) + tests
 docs/releasing.md   # release process, v1 tag, following CLI releases
@@ -65,17 +67,18 @@ messages, issues.
 
 ```
 test/smoke.sh                                    # all scripts, offline
-shellcheck install.sh publish.sh auth.sh get.sh lib.sh test/*.sh test/fake-sreg
+shellcheck install.sh publish.sh auth.sh get.sh dev-version.sh lib.sh test/*.sh test/fake-sreg
 python3 -c 'import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob("**/action.yml", recursive=True)]'
 python3 -m unittest discover -s scripts         # release script
 ```
 
 `test/smoke.sh` builds a fake `sreg-cli-<target>.tar.xz` release with its `.sha256`
 (`test/make-fake-release.sh`), serves it with `python3 -m http.server` and points
-`install.sh` at it through `SREG_RELEASES_URL`; it then runs `publish.sh`, `auth.sh` and
-`get.sh` with a fake `sreg` (`test/fake-sreg`) on `PATH` and checks the arguments, files
+`install.sh` at it through `SREG_RELEASES_URL`; it then runs `publish.sh`, `auth.sh`,
+`get.sh` and `dev-version.sh` with a fake `sreg` (`test/fake-sreg`) on `PATH` and checks the arguments, files
 and outputs. CI also runs every action itself (`uses: ./setup`, `./publish`, `./`,
-`./auth`, `./get`) against the fake release. Keep the scripts working on Linux,
+`./auth`, `./get`,
+`./dev-version`) against the fake release. Keep the scripts working on Linux,
 macOS and Windows (Git Bash) runners, and shellcheck-clean.
 
 ## Releasing
