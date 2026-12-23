@@ -21,6 +21,30 @@ default is named in each release ("Default sreg release").
   (or OIDC), so that later steps can pull images. The output `file` is Docker's
   `config.json`. It needs `sreg` v0.7.0 or newer, too.
 
+## [1.0.13] - 2026-12-17
+
+### Changed
+
+- Default sreg release: v0.6.1.
+
+## [1.0.12] - 2026-12-16
+
+### Fixed
+
+- Windows runners without `unzip` now use Python 3 to extract the verified `sreg` archive.
+
+## [1.0.11] - 2026-12-16
+
+### Changed
+
+- Default sreg release: v0.6.0.
+
+## [1.0.10] - 2026-12-01
+
+### Changed
+
+- Default sreg release: v0.5.0.
+
 ## [1.0.9] - 2026-10-29
 
 ### Changed
@@ -158,7 +182,11 @@ default is named in each release ("Default sreg release").
   workflow (`.github/workflows/sync-cli-release.yml`) does the same with no token when the
   dispatch is not configured or fails.
 
-[Unreleased]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.9...HEAD
+[Unreleased]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.13...HEAD
+[1.0.13]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.12...v1.0.13
+[1.0.12]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.11...v1.0.12
+[1.0.11]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.10...v1.0.11
+[1.0.10]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/kduma-OSS/serverless-registry-action/compare/v1.0.6...v1.0.7

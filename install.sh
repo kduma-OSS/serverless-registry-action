@@ -108,7 +108,17 @@ fi
 echo "Checksum verified: $actual"
 
 case "$archive" in
-  *.zip) unzip -q -o "$download/$archive" -d "$dest" ;;
+  *.zip)
+    if command -v unzip > /dev/null 2>&1; then
+      unzip -q -o "$download/$archive" -d "$dest"
+    elif python="$(command -v python3 || command -v python)"; then
+      # Some Windows runners have Git Bash without unzip.
+      "$python" -I -m zipfile -e "$download/$archive" "$dest"
+    else
+      echo "::error::install unzip or Python 3 to extract the sreg Windows archive" >&2
+      exit 1
+    fi
+    ;;
   *) tar -xJf "$download/$archive" -C "$dest" ;;
 esac
 rm -rf "$download"

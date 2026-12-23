@@ -14,7 +14,7 @@
 #
 # - runs install.sh as on a Windows runner (RUNNER_OS=Windows), which unpacks the zip.
 #
-# Needs bash, curl, python3, tar with xz, unzip, jq. Runs on Linux, macOS and Windows (Git
+# Needs bash, curl, python3, tar with xz and jq. Runs on Linux, macOS and Windows (Git
 # Bash). Usage: test/smoke.sh
 set -euo pipefail
 
@@ -121,6 +121,25 @@ if env RUNNER_OS=Windows RUNNER_ARCH=X64 RUNNER_TEMP="$work/runner" \
 else
   cat "$work/install.log" >&2
   fail "install.sh did not install the Windows build"
+fi
+
+# Exercise a Windows runner without unzip even on hosts that ship it. Git Bash
+# cannot reliably create symlinks, so build the restricted PATH on Unix only.
+if ! $windows; then
+  tools="$work/tools"
+  mkdir -p "$tools"
+  for tool in awk bash chmod curl dirname env find head mkdir rm tr; do
+    ln -s "$(command -v "$tool")" "$tools/$tool"
+  done
+  ln -s "$(command -v sha256sum || command -v shasum)" "$tools/"
+  ln -s "$python" "$tools/python"
+  if RUNNER_OS=Windows RUNNER_ARCH=X64 PATH="$tools" install 9.9.9 &&
+    grep -q 'sreg 9.9.9 (fake)' "$work/install.log"; then
+    pass "install.sh installs and runs the Windows binary without unzip"
+  else
+    cat "$work/install.log" >&2
+    fail "install.sh did not install the Windows build without unzip"
+  fi
 fi
 
 if install v9.9.8; then
