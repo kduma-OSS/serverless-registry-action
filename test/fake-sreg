@@ -4,9 +4,11 @@
 # $FAKE_SREG_LOG, and terminated by NUL in $FAKE_SREG_LOG.nul, appends them as one line to
 # $FAKE_SREG_LOG.all and writes the registry variables to $FAKE_SREG_LOG.env. Then:
 #
-# - `<ecosystem> publish` prints the JSON that `sreg <ecosystem> publish --json` prints;
+# - `<ecosystem> publish` prints the JSON that `sreg <ecosystem> publish --json` prints, or
+#   $FAKE_SREG_RESULT;
 # - `auth <ecosystem> --write <file>` appends `<ecosystem> token=<token>` to the file;
-# - `auth nuget --json` prints the two sides of the token (`_` and `gh.jwt` with OIDC);
+# - `auth oci --json` prints the host and the two sides of the token (`_` and `gh.jwt` with
+#   OIDC);
 # - `generic get <name> <version> --json` prints a feed entry (`latest` and constraints
 #   resolve to 1.4.0); without `--json` it writes one file (`--sole`) or two into `--out`
 #   and prints their paths.
@@ -24,6 +26,8 @@ if [ -n "${FAKE_SREG_LOG:-}" ]; then
   {
     echo "REGISTRY_URL=${REGISTRY_URL-<unset>}"
     echo "REGISTRY_TOKEN=${REGISTRY_TOKEN-<unset>}"
+    echo "SREG_FROM_PASSWORD=${SREG_FROM_PASSWORD-<unset>}"
+    echo "INPUT_FROM_PASSWORD=${INPUT_FROM_PASSWORD-<unset>}"
   } > "$FAKE_SREG_LOG.env"
 fi
 
@@ -50,9 +54,11 @@ has_flag() {
   return 1
 }
 
-if [ "${1:-}" = auth ] && [ "${2:-}" = nuget ] && has_flag --json "$@"; then
+if [ "${1:-}" = auth ] && [ "${2:-}" = oci ] && has_flag --json "$@"; then
   token="${REGISTRY_TOKEN-_:gh.jwt}"
-  printf '{"eco":"nuget","username":"%s","password":"%s"}\n' "${token%%:*}" "${token#*:}"
+  host="${REGISTRY_URL#*://}"
+  printf '{"eco":"oci","host":"%s","username":"%s","password":"%s","command":"docker login"}\n' \
+    "${host%%/*}" "${token%%:*}" "${token#*:}"
   exit 0
 fi
 
@@ -95,6 +101,11 @@ fi
 if [ "${2:-}" != publish ]; then
   echo "fake sreg: unexpected arguments: $*" >&2
   exit 64
+fi
+
+if [ -n "${FAKE_SREG_RESULT:-}" ]; then
+  printf '%s\n' "$FAKE_SREG_RESULT"
+  exit 0
 fi
 
 dry_run=false

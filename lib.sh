@@ -70,6 +70,19 @@ native_path() {
   fi
 }
 
+# Escapes a value for the message of a workflow command (`::warning::…`).
+escape_data() {
+  local value="$1"
+  value="${value//\%/%25}"
+  value="${value//$'\r'/%0D}"
+  printf '%s' "${value//$'\n'/%0A}"
+}
+
+# Hides a value in the log from here on.
+mask() {
+  printf '::add-mask::%s\n' "$(escape_data "$1")"
+}
+
 # Writes `name=value` to $GITHUB_OUTPUT; a multi-line value as a heredoc.
 set_output() {
   [ -n "${GITHUB_OUTPUT:-}" ] || return 0

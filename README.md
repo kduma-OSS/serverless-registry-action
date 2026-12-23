@@ -606,7 +606,8 @@ For Swift, `swift-scope: acme` also points the scope at the registry. For Maven,
 
 With `ecosystem: oci`, `auth` runs `docker login <host of the registry>` with the token, so
 that later steps can pull images. Docker must be on the runner, and the token needs the
-`read` role. The password goes to Docker on standard input and is masked in the log.
+`read` role. It needs `sreg` v0.7.0 or newer. The password goes to Docker on standard input
+and is masked in the log.
 
 ```yaml
 - uses: kduma-OSS/serverless-registry-action/auth@v1

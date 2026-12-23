@@ -17,7 +17,7 @@ default is named in each release ("Default sreg release").
   newer and fails before publishing with an older one; set `sreg-version` accordingly.
 - `auth`: the ecosystem `oci` runs `docker login` for the registry's host with the token
   (or OIDC), so that later steps can pull images. The output `file` is Docker's
-  `config.json`.
+  `config.json`. It needs `sreg` v0.7.0 or newer, too.
 
 ## [1.0.9] - 2026-10-29
 

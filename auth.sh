@@ -59,21 +59,21 @@ docker_login() {
   command -v docker > /dev/null 2>&1 ||
     fail "oci: docker is not installed on this runner, and this mode runs 'docker login'"
   # Docker addresses a registry by its host only.
-  [[ "$base" =~ ^https?://([A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?)$ ]] ||
+  [[ "$base" =~ ^https?://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$ ]] ||
     fail "oci: the input 'registry' must be https://<host> without a path"
-  host="${BASH_REMATCH[1]}"
+  require_sreg 0.7.0 "the ecosystem 'oci'"
 
-  # `sreg auth` has no oci value. Its JSON for nuget holds the two sides of the token
-  # (the Basic login and password), whether from `token`, the registry URL or OIDC.
-  local cmd=(sreg auth nuget --json)
+  # The two sides of the token, whether from `token`, the registry URL or OIDC, and the host.
+  local cmd=(sreg auth oci --json)
   auth_flags cmd --project
   credentials="$("${cmd[@]}")"
   # `tr` drops the carriage returns jq prints on Windows.
+  host="$(jq -r '.host // empty' <<< "$credentials" | tr -d '\r')"
   username="$(jq -r '.username // empty' <<< "$credentials" | tr -d '\r')"
   password="$(jq -r '.password // empty' <<< "$credentials" | tr -d '\r')"
-  if [ -z "$username" ] || [ -z "$password" ]; then fail "oci: sreg returned no credentials"; fi
+  if [ -z "$host" ] || [ -z "$username" ] || [ -z "$password" ]; then fail "oci: sreg returned no credentials"; fi
   # Mask the password: a part of the token, or a new OIDC token, is not a known secret.
-  echo "::add-mask::${password//\%/%25}"
+  mask "$password"
 
   local login=(docker login "$host" --username "$username" --password-stdin)
   print_command "${login[@]}"

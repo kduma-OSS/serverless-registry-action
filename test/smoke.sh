@@ -474,7 +474,7 @@ fi
 
 if run_script auth.sh INPUT_ECOSYSTEM=oci REGISTRY_URL=https://packages.example.com \
   ACTIONS_ID_TOKEN_REQUEST_URL=https://token.example.com INPUT_OIDC_PROJECT=acme &&
-  [ "$(cat "$work/sreg.log.all")" = "auth nuget --json --oidc --project acme" ] &&
+  [ "$(cat "$work/sreg.log.all")" = "auth oci --json --oidc --project acme" ] &&
   [ "$(cat "$work/sreg.log.docker")" = "login packages.example.com --username _ --password-stdin" ] &&
   [ "$(cat "$work/sreg.log.stdin")" = gh.jwt ]; then
   pass "auth.sh signs docker in with OIDC"
@@ -507,6 +507,7 @@ reject_docker_login() {
 }
 reject_docker_login "without a path" REGISTRY_URL=https://example.com/packages
 reject_docker_login "without a path" REGISTRY_URL=https://--config
+reject_docker_login "needs sreg v0.7.0 or newer" REGISTRY_URL=https://packages.example.com FAKE_SREG_VERSION=0.6.1
 reject_docker_login "does not apply to oci" REGISTRY_URL=https://packages.example.com INPUT_WRITE=config.json
 
 # Without docker on PATH; symbolic links to the few tools the script needs stand in for it.
