@@ -9,6 +9,18 @@ default is named in each release ("Default sreg release").
 
 ## [Unreleased]
 
+### Added
+
+- `publish`: the ecosystem `oci` (Docker and OCI images, Helm charts) with the inputs
+  `source` (an OCI image layout), `from-registry` or `chart`, and `repository`, `tags`,
+  `image`, `platform`, `no-referrers` and `replace-signatures` (`sreg oci publish`).
+  `from-username` and `from-password` sign in to the registry an image is copied from. A
+  version that is skipped although another image is published gives a warning. It needs `sreg` v0.7.0 or
+  newer and fails before publishing with an older one; set `sreg-version` accordingly.
+- `auth`: the ecosystem `oci` runs `docker login` for the registry's host with the token
+  (or OIDC), so that later steps can pull images. The output `file` is Docker's
+  `config.json`. It needs `sreg` v0.7.0 or newer, too.
+
 ## [1.0.13] - 2026-12-17
 
 ### Changed

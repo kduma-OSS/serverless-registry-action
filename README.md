@@ -8,7 +8,7 @@ Composite GitHub Actions for a
 | --- | --- |
 | [`kduma-OSS/serverless-registry-action/publish@v1`](#publish) | Installs `sreg` and publishes one package version (`sreg <ecosystem> publish`). |
 | [`kduma-OSS/serverless-registry-action/setup@v1`](#setup) | Installs `sreg` and adds it to `PATH`, for running it yourself. |
-| [`kduma-OSS/serverless-registry-action/auth@v1`](#auth) | Installs `sreg` and writes the registry's credentials for Composer, npm, cargo, NuGet, Swift or Maven (`sreg auth <ecosystem> --write`), so that installing packages works. |
+| [`kduma-OSS/serverless-registry-action/auth@v1`](#auth) | Installs `sreg` and writes the registry's credentials for Composer, npm, cargo, NuGet, Swift or Maven (`sreg auth <ecosystem> --write`), so that installing packages works, or signs Docker in to it. |
 | [`kduma-OSS/serverless-registry-action/get@v1`](#get) | Installs `sreg` and downloads the files of a generic package version (`sreg generic get`). |
 
 ```yaml
@@ -49,11 +49,11 @@ installed by the action: set them up in earlier steps, as for a local build. To 
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `generic`, `swift` or `maven`. |
+| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `generic`, `swift`, `maven` or `oci` (Docker and OCI images, Helm charts). |
 | `registry` | – (required) | Base URL of the registry (`REGISTRY_URL`), exactly the registry's `PUBLIC_URL`; may carry the token as `https://<login>:<password>@host`. |
 | `token` | empty | Publish token (`REGISTRY_TOKEN`). Empty, and no credentials in `registry`: OIDC (`--oidc`, needs `id-token: write`). |
 | `oidc-project` | empty | With OIDC: the project of the token (`--oidc-project`). By default the registry finds it from the repository. |
-| `version` | empty | Version to publish (`--version`); a leading `v` is dropped, so `${{ github.ref_name }}` works. Required for `generic`. |
+| `version` | empty | Version to publish (`--version`); a leading `v` is dropped, so `${{ github.ref_name }}` works (oci: only from `v<semver>`, as `vendor-1` is a valid version there). Required for `generic`. |
 | `tag-prefix` | empty | Take the version from the tag on `HEAD` with this prefix (`--tag-prefix`), for monorepos. |
 | `path` | empty | composer, swift: package directory (`--path`). |
 | `workspace` | empty | npm: workspace to publish (`--workspace`). |
@@ -66,6 +66,16 @@ installed by the action: set them up in earlier steps, as for a local build. To 
 | `scope` | empty | swift: registry scope (`--scope`, required by `sreg swift publish`). |
 | `generic-files` | empty | generic: files to publish, one per line; glob patterns are expanded. |
 | `generic-labels` | empty | generic: `key=value` labels for every file, one per line or comma-separated. |
+| `source` | empty | oci: image to publish, an OCI image layout (directory or tar). Exactly one of `source`, `from-registry` and `chart` is required. See [Docker and OCI images](#docker-and-oci-images). |
+| `from-registry` | empty | oci: copy this image from another registry instead (`--from-registry`). |
+| `from-username`, `from-password` | empty | oci, with `from-registry`: credentials for the other registry; pass the password from a secret. It is masked and never on a command line. |
+| `chart` | empty | oci: publish this Helm chart instead, a `.tgz` or a chart directory (`--chart`). Its version is the published version. |
+| `repository` | empty | oci (required): repository to publish to, `<repo>[:<tag>]`, without the registry's host. With `chart`, the name of the chart is appended. |
+| `tags` | empty | oci: manual tags to point at the image, one per line or comma-separated (one `--tag` each). |
+| `image` | empty | oci, with `source`: image to publish when the layout holds several, its reference name or digest (`--image`). |
+| `platform` | empty | oci, with `from-registry`: copy only this platform, e.g. `linux/amd64` (`--platform`). |
+| `no-referrers` | `false` | oci, not with `chart`: leave out the signatures, SBOMs and other artifacts attached to the image (`--no-referrers`). |
+| `replace-signatures` | `false` | oci: replace a published cosign signature, attestation or SBOM that differs (`--replace-signatures`); the token must be allowed to delete it. |
 | `extra-flags` | empty | Additional `sreg … publish` flags before `--`, e.g. `--tag beta` or `--no-symbols` (shell-like quoting, no expansion). |
 | `args` | empty | Arguments for the packaging tool, placed after `--`, e.g. `--locked` or `-c Release`. |
 | `dry-run` | `false` | Stop after the registry accepted the upload declaration (`--dry-run`). |
@@ -295,6 +305,104 @@ Deploy into a local directory first, then publish from it:
 With Gradle, point a `maven-publish` repository at a `file://` directory, run
 `./gradlew publish` and pass that directory as `from-dir`.
 
+#### Docker and OCI images
+
+The ecosystem `oci` needs `sreg` v0.7.0 or newer; with an older one the step fails before
+anything is published. Until this action's default catches up, set `sreg-version`.
+
+Build the image into an OCI layout and publish that file. The build needs Docker (Buildx);
+publishing does not: `sreg` reads the layout and uploads it itself, without a Docker
+daemon, so it may also run in a later job or on a runner without Docker. There is no
+`docker push` to the registry.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: docker/setup-buildx-action@v3 # the default builder cannot always write OCI layouts
+- uses: docker/build-push-action@v6
+  with:
+    context: .
+    outputs: type=oci,dest=image.tar
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    source: image.tar
+    repository: acme/api
+    version: ${{ github.ref_name }}
+    tags: |
+      stable
+```
+
+A version (`1.4.2`, or another name such as `main-abc123`) never moves; `tags` are manual
+tags, which do. The registry computes `latest`, `1` and `1.4` from the versions, so these
+cannot be set. Without `version`, `repository: acme/api:1.4.2` names the version too, and
+an image may have manual tags only.
+
+A rebuild rarely gives the same digest. With `skip-existing` (the default), a version that
+is already published with another image is reported as `skipped`, with a warning when the
+token may list the repository (`read` role); set it to `false` to fail instead.
+
+To pull the image in later steps, sign Docker in with [`auth`](#docker).
+
+**Several platforms**: one layout holds them all.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: docker/setup-qemu-action@v3
+- uses: docker/setup-buildx-action@v3
+- uses: docker/build-push-action@v6
+  with:
+    context: .
+    platforms: linux/amd64,linux/arm64
+    outputs: type=oci,dest=image.tar
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    source: image.tar
+    repository: acme/api
+    version: ${{ github.ref_name }}
+```
+
+**A Helm chart**, packaged with the version of the tag:
+
+```yaml
+- uses: actions/checkout@v4
+- run: |
+    helm package charts/api --version "${GITHUB_REF_NAME#v}" --destination dist
+    mv dist/api-*.tgz dist/api.tgz
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    chart: dist/api.tgz
+    repository: acme/charts
+```
+
+As with `helm push`, the name of the chart is appended to `repository` (here
+`acme/charts/api`) and the version is the one of the chart, so `version` is not allowed.
+
+**A copy from another registry**, with the signatures and SBOMs attached to the image
+unless `no-referrers` is `true`:
+
+```yaml
+- uses: kduma-OSS/serverless-registry-action/publish@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_PUBLISH_TOKEN }}
+    from-registry: ghcr.io/acme/api:1.4.2
+    from-username: ${{ github.actor }} # both only for a private image
+    from-password: ${{ secrets.GITHUB_TOKEN }}
+    repository: acme/api:1.4.2
+```
+
+Without `from-username` and `from-password`, `sreg` uses the login that `docker login` saved
+in Docker's `config.json`, if there is one.
+
 ### Monorepos
 
 Tag every package with its own prefix (`sdk/v1.2.0`, `client/v0.4.0`) and derive the
@@ -431,11 +539,11 @@ right before the step that installs packages.
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `swift` or `maven`. |
+| `ecosystem` | – (required) | `composer`, `npm`, `cargo`, `nuget`, `swift` or `maven`; `oci` runs [`docker login`](#docker). |
 | `registry` | – (required) | Base URL of the registry; may carry the token as `https://<login>:<password>@host`. |
 | `token` | empty | Token (`REGISTRY_TOKEN`). Empty, and no credentials in `registry`: OIDC. |
 | `oidc-project` | empty | With OIDC: the project of the token. |
-| `write` | the package manager's user file (below) | Credentials file to write. |
+| `write` | the package manager's user file (below) | Credentials file to write; not for `oci`. |
 | `registry-name` | `sreg` | cargo, nuget, maven: registry name, NuGet source name, Maven server `<id>`. |
 | `npm-scope` | empty | npm: also write `@<scope>:registry=<registry>/npm/` to the file. |
 | `cargo-config` | `true` | cargo: also declare `[registries.<name>]` with `index = "sparse+<registry>/cargo/index/"` in `config.toml` next to the credentials file (left alone when it is declared already). |
@@ -444,7 +552,7 @@ right before the step that installs packages.
 
 | Output | Description |
 | --- | --- |
-| `file` | Path of the credentials file that was written. |
+| `file` | Path of the credentials file that was written; for `oci`, Docker's `config.json`. |
 
 Default credentials files:
 
@@ -456,6 +564,7 @@ Default credentials files:
 | nuget | `~/.nuget/NuGet/NuGet.Config`; on Windows `%APPDATA%\NuGet\NuGet.Config` |
 | swift | `~/.netrc`; on Windows `%USERPROFILE%\_netrc` |
 | maven | `~/.m2/settings.xml` |
+| oci | written by Docker: `config.json` in `$DOCKER_CONFIG` (default `~/.docker`), or the credential helper it names |
 
 Composite actions have no post step, so the file stays on the runner after the job. That
 does not matter on GitHub-hosted runners; on self-hosted runners prefer short-lived OIDC
@@ -502,6 +611,25 @@ tokens, or pass a `write` path under `$RUNNER_TEMP` and point the package manage
 
 For Swift, `swift-scope: acme` also points the scope at the registry. For Maven, the
 `<repository>` (or `<mirror>`) of the build must use the `registry-name` as its `<id>`.
+
+### Docker
+
+With `ecosystem: oci`, `auth` runs `docker login <host of the registry>` with the token, so
+that later steps can pull images. Docker must be on the runner, and the token needs the
+`read` role. It needs `sreg` v0.7.0 or newer. The password goes to Docker on standard input
+and is masked in the log.
+
+```yaml
+- uses: kduma-OSS/serverless-registry-action/auth@v1
+  with:
+    ecosystem: oci
+    registry: https://packages.example.com
+    token: ${{ secrets.REGISTRY_TOKEN }}
+- run: docker pull packages.example.com/acme/api:1.4.2
+```
+
+With OIDC, Docker stores a token that is valid for minutes only: pull right after `auth`,
+and pass a `token` for jobs that keep pulling.
 
 ## Get
 

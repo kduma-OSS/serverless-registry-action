@@ -1,8 +1,8 @@
 name: Serverless Registry auth
 description: >-
   Install sreg and write the credentials of a Serverless Registry to the credentials file
-  of Composer, npm, cargo, NuGet, the Swift Package Manager or Maven, for installing
-  packages in CI.
+  of Composer, npm, cargo, NuGet, the Swift Package Manager or Maven, or sign Docker in,
+  for installing packages and pulling images in CI.
 author: kduma-OSS
 branding:
   icon: lock
@@ -10,7 +10,7 @@ branding:
 
 inputs:
   ecosystem:
-    description: "Package manager to configure: composer, npm, cargo, nuget, swift or maven."
+    description: "Package manager to configure: composer, npm, cargo, nuget, swift or maven; oci runs `docker login` (docker must be on the runner)."
     required: true
   registry:
     description: >-
@@ -34,7 +34,7 @@ inputs:
       Credentials file to write (`--write`). By default the package manager's user-level
       file: Composer's `auth.json` in its home, npm's user `.npmrc`,
       `$CARGO_HOME/credentials.toml`, the user `NuGet.Config`, `~/.netrc` (Swift) or
-      `~/.m2/settings.xml`.
+      `~/.m2/settings.xml`. Not for oci (Docker's own `DOCKER_CONFIG` applies).
     required: false
     default: ""
   registry-name:
@@ -62,7 +62,7 @@ inputs:
 
 outputs:
   file:
-    description: "Path of the credentials file that was written."
+    description: "Path of the credentials file that was written; for oci, Docker's `config.json`."
     value: ${{ steps.auth.outputs.file }}
 
 runs:

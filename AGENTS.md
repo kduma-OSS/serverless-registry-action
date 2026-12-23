@@ -20,8 +20,10 @@ auth/action.yml     # auth: install.sh + auth.sh
 get/action.yml      # get: install.sh + get.sh
 action.yml          # deprecated alias of publish/ for v1 (same inputs and outputs, a warning)
 install.sh          # installs sreg (reads only SREG_VERSION, i.e. the sreg-version input)
-publish.sh          # maps the INPUT_* variables to `sreg <ecosystem> publish --json`
-auth.sh             # maps the INPUT_* variables to `sreg auth <ecosystem> --write <file>`
+publish.sh          # maps the INPUT_* variables to `sreg <ecosystem> publish --json`; `oci` checks the
+                    # sreg version first (require_sreg in lib.sh)
+auth.sh             # maps the INPUT_* variables to `sreg auth <ecosystem> --write <file>`; `oci` runs
+                    # `docker login`
 get.sh              # maps the INPUT_* variables to `sreg generic get` (resolve, download)
 lib.sh              # helpers sourced by the three scripts above (token / URL / OIDC choice)
 test/               # smoke test, fake sreg and fake release builder
