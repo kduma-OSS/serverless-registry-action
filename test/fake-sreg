@@ -3,15 +3,24 @@
 # call records its arguments (one per line) in $FAKE_SREG_LOG, appends them as one line to
 # $FAKE_SREG_LOG.all and writes the registry variables to $FAKE_SREG_LOG.env. Then:
 #
-# - `<ecosystem> publish` prints the JSON that `sreg <ecosystem> publish --json` prints;
+# - `<ecosystem> publish` prints the JSON that `sreg <ecosystem> publish --json` prints
+#   (with `--dev` or `--channel` that of a dev build);
+# - `dev-version` prints the JSON of `sreg dev-version --json` and writes its working
+#   directory to $FAKE_SREG_LOG.pwd;
 # - `auth <ecosystem> --write <file>` appends `<ecosystem> token=<token>` to the file;
 # - `generic get <name> <version> --json` prints a feed entry (`latest` and constraints
-#   resolve to 1.4.0); without `--json` it writes one file (`--sole`) or two into `--out`
+#   resolve to 1.4.0, with `--channel` to a dev build); without `--json` it writes one file (`--sole`) or two into `--out`
 #   and prints their paths.
 set -euo pipefail
 
 if [ "${1:-}" = --version ]; then
   echo "sreg 9.9.9 (fake)"
+  exit 0
+fi
+
+# The probe for dev build support, not recorded; FAKE_SREG_NO_DEV=1 plays an older sreg.
+if [ "${1:-}" = dev-version ] && [ "${2:-}" = --help ]; then
+  [ -z "${FAKE_SREG_NO_DEV:-}" ] || exit 64
   exit 0
 fi
 
@@ -47,6 +56,16 @@ has_flag() {
   return 1
 }
 
+if [ "${1:-}" = dev-version ]; then
+  channel="$(option --channel "$@" || echo main)"
+  base="$(option --dev-base "$@" || echo 1.4.3)"
+  number="$(option --build-number "$@" || echo 20261223101502)"
+  [ -z "${FAKE_SREG_LOG:-}" ] || pwd > "$FAKE_SREG_LOG.pwd"
+  printf '{"version":"%s-alpha.0.%s.%s.g3f2a1bc","channel":"%s","base":"%s","number":"%s","sha":"%s"}\n' \
+    "$base" "$channel" "$number" "$channel" "$base" "$number" 3f2a1bc0000000000000000000000000000000ff
+  exit 0
+fi
+
 if [ "${1:-}" = auth ]; then
   file="$(option --write "$@")" || {
     echo "fake sreg: auth without --write" >&2
@@ -63,7 +82,13 @@ if [ "${1:-}" = generic ] && [ "${2:-}" = get ]; then
   version="$4"
   case "$version" in
     [0-9]*.[0-9]*.[0-9]*) ;;
-    *) version=1.4.0 ;;
+    *)
+      if channel="$(option --channel "$@")"; then
+        version="1.4.1-alpha.0.$channel.20261223101502.g3f2a1bc"
+      else
+        version=1.4.0
+      fi
+      ;;
   esac
   if has_flag --json "$@"; then
     printf '{"name":"%s","version":"%s","yanked":false,"files":[]}\n' "$name" "$version"
@@ -97,5 +122,12 @@ if [ "$dry_run" = true ]; then
 else
   url='"https://packages.example.com/composer/acme/sdk/1.2.0"'
 fi
-printf '{"name":"acme/sdk","version":"1.2.0","url":%s,"skipped":false,"dryRun":%s}\n' \
-  "$url" "$dry_run"
+version=1.2.0
+channel=""
+if has_flag --dev "$@" || has_flag --channel "$@"; then
+  channel="$(option --channel "$@" || echo main)"
+  version="1.2.1-alpha.0.$channel.20261223101502.g3f2a1bc"
+  channel=",\"channel\":\"$channel\""
+fi
+printf '{"name":"acme/sdk","version":"%s","url":%s,"skipped":false,"dryRun":%s%s}\n' \
+  "$version" "$url" "$dry_run" "$channel"

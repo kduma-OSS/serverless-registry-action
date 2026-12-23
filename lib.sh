@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Helpers shared by publish.sh, auth.sh and get.sh; sourced, not run.
+# Helpers shared by publish.sh, auth.sh, get.sh and dev-version.sh; sourced, not run.
 
 fail() {
   echo "::error::$*" >&2
   exit 1
+}
+
+# Fails early when the installed sreg has no dev builds (older than 0.7.0): it would only
+# report an unexpected argument.
+require_dev_sreg() {
+  sreg dev-version --help > /dev/null 2>&1 ||
+    fail "dev builds need sreg 0.7.0 or newer, but this job has '$(sreg --version 2> /dev/null | tr -d '\r')': set sreg-version to v0.7.0 or newer"
 }
 
 # Splits a string into words with shell-like quoting (no expansion, no command

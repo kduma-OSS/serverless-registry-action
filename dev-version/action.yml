@@ -1,0 +1,86 @@
+name: Serverless Registry dev version
+description: >-
+  Install sreg and print the version of the dev build of the commit on HEAD
+  (`sreg dev-version`), for builds that need it before publishing.
+author: kduma-OSS
+branding:
+  icon: tag
+  color: orange
+
+inputs:
+  channel:
+    description: >-
+      Dev channel of the build (`--channel`), e.g. `main`. By default sreg takes it from the
+      ref. Needs sreg 0.7.0 or newer (publishing the build also a registry 0.7.0 or newer).
+    required: false
+    default: ""
+  dev-base:
+    description: >-
+      Base version `X.Y.Z` (`--dev-base`) instead of the one derived from the release tags.
+      Needs sreg 0.7.0 or newer (publishing the build also a registry 0.7.0 or newer).
+    required: false
+    default: ""
+  build-number:
+    description: >-
+      Build number (`--build-number`) instead of the commit time of HEAD. Needs sreg 0.7.0 or
+      newer (publishing the build also a registry 0.7.0 or newer).
+    required: false
+    default: ""
+  tag-prefix:
+    description: >-
+      Release tags are `<prefix><semver>`, e.g. `sdk/v` (`--tag-prefix`). Needs sreg 0.7.0 or
+      newer (publishing the build also a registry 0.7.0 or newer).
+    required: false
+    default: ""
+  path:
+    description: >-
+      Directory inside the git repository to run sreg in. Needs sreg 0.7.0 or newer
+      (publishing the build also a registry 0.7.0 or newer).
+    required: false
+    default: "."
+  sreg-version:
+    description: >-
+      Release of sreg to install, e.g. `v0.1.0` (a leading `v` is optional). The default is
+      the sreg release this version of the action was tested with. This action needs
+      0.7.0 or newer.
+    required: false
+    default: "v0.6.1"
+
+outputs:
+  version:
+    description: "Version of the dev build, `<base>-alpha.0.<channel>.<number>.g<sha7>`."
+    value: ${{ steps.dev-version.outputs.version }}
+  channel:
+    description: "Dev channel."
+    value: ${{ steps.dev-version.outputs.channel }}
+  base:
+    description: "Base version `X.Y.Z`."
+    value: ${{ steps.dev-version.outputs.base }}
+  number:
+    description: "Build number."
+    value: ${{ steps.dev-version.outputs.number }}
+  sha:
+    description: "Full commit SHA."
+    value: ${{ steps.dev-version.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install sreg
+      shell: bash
+      env:
+        SREG_VERSION: ${{ inputs.sreg-version }}
+        SREG_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$SREG_ACTION_PATH/../install.sh"
+
+    - name: Compute the dev version
+      id: dev-version
+      shell: bash
+      env:
+        INPUT_CHANNEL: ${{ inputs.channel }}
+        INPUT_DEV_BASE: ${{ inputs.dev-base }}
+        INPUT_BUILD_NUMBER: ${{ inputs.build-number }}
+        INPUT_TAG_PREFIX: ${{ inputs.tag-prefix }}
+        INPUT_PATH: ${{ inputs.path }}
+        SREG_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$SREG_ACTION_PATH/../dev-version.sh"

@@ -29,7 +29,8 @@ jobs:
                   actions[path] = yaml.safe_load(f)
               assert actions[path]["runs"]["using"] == "composite", f"{path}: not a composite action"
           assert set(actions) == {
-              "action.yml", "publish/action.yml", "setup/action.yml", "auth/action.yml", "get/action.yml"
+              "action.yml", "publish/action.yml", "setup/action.yml", "auth/action.yml", "get/action.yml",
+              "dev-version/action.yml"
           }, sorted(actions)
           defaults = {path: a["inputs"]["sreg-version"].get("default", "") for path, a in actions.items()}
           assert len(set(defaults.values())) == 1, f"the sreg-version defaults differ: {defaults}"
@@ -116,6 +117,40 @@ jobs:
           test "$VERSION" = 1.2.0
           test -z "$URL"
           test "$SKIPPED" = false
+
+      - id: dev-version
+        uses: ./dev-version
+        env:
+          SREG_RELEASES_URL: http://127.0.0.1:9
+        with:
+          channel: main
+          sreg-version: v9.9.9
+      - name: Check the dev-version outputs
+        env:
+          VERSION: ${{ steps.dev-version.outputs.version }}
+          CHANNEL: ${{ steps.dev-version.outputs.channel }}
+          BASE: ${{ steps.dev-version.outputs.base }}
+          NUMBER: ${{ steps.dev-version.outputs.number }}
+          SHA: ${{ steps.dev-version.outputs.sha }}
+        run: |
+          test "$VERSION" = "$BASE-alpha.0.main.$NUMBER.g${SHA:0:7}"
+          test "$CHANNEL" = main
+
+      - id: publish-dev
+        uses: ./publish
+        env:
+          SREG_RELEASES_URL: http://127.0.0.1:9
+        with:
+          ecosystem: npm
+          registry: https://packages.example.com
+          token: ci-acme-sdk:not-a-secret
+          dev: true
+          dry-run: true
+          sreg-version: v9.9.9
+      - name: Check the dev publish outputs
+        env:
+          CHANNEL: ${{ steps.publish-dev.outputs.channel }}
+        run: test "$CHANNEL" = main
 
       - id: alias
         name: Run the deprecated root action
